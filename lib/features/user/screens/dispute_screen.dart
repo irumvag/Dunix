@@ -3,10 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:go_router/go_router.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../models/purchase_model.dart';
 import '../../../models/dispute_model.dart';
-import '../../../mock/mock_data.dart';
 import '../../../services/dispute_service.dart';
 import '../../auth/providers/auth_provider.dart';
 
@@ -60,12 +60,10 @@ class _DisputeScreenState extends ConsumerState<DisputeScreen> {
       final user = ref.read(authProvider).state.user!;
       final p = widget.purchase;
 
-      // Upload image if present — in Firebase we'd use Storage;
-      // for now we store the local path (mock) or skip (Firebase without upload).
-      String? proofUrl = _proofImage?.path;
+      final String? proofUrl = _proofImage?.path;
 
       final dispute = DisputeModel(
-        id: MockData.generateId(),
+        id: FirebaseFirestore.instance.collection('disputes').doc().id,
         purchaseId: p.id,
         customerId: user.id,
         customerName: user.name,

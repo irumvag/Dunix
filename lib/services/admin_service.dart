@@ -1,7 +1,5 @@
 import '../models/user_model.dart';
 import '../models/analytics_model.dart';
-import '../mock/mock_flag.dart';
-import '../mock/mock_data.dart';
 import '../core/network/dio_client.dart';
 import '../core/constants/api_endpoints.dart';
 import 'firebase_admin_service.dart';
@@ -17,90 +15,6 @@ abstract class AdminService {
   Future<void> addUser(UserModel user);
   Future<void> updateUserInfo(String userId, String name, String email, String? phone);
   Future<List<Map<String, dynamic>>> getAllRedemptions();
-}
-
-// ── Mock ──────────────────────────────────────────────────────────────────────
-class MockAdminService implements AdminService {
-  @override
-  Future<List<UserModel>> getAllUsers() async {
-    await Future.delayed(const Duration(milliseconds: 600));
-    return List.from(MockData.users);
-  }
-
-  @override
-  Future<void> approveOwner(String userId) async {
-    await Future.delayed(const Duration(milliseconds: 500));
-    MockData.approveUser(userId);
-  }
-
-  @override
-  Future<void> rejectOwner(String userId) async {
-    await Future.delayed(const Duration(milliseconds: 500));
-    MockData.rejectUser(userId);
-  }
-
-  @override
-  Future<AdminAnalytics> getAnalytics() async {
-    await Future.delayed(const Duration(milliseconds: 700));
-    return MockData.adminAnalytics();
-  }
-
-  @override
-  Future<void> deleteUser(String userId) async {
-    await Future.delayed(const Duration(milliseconds: 300));
-    MockData.deleteUser(userId);
-  }
-
-  @override
-  Future<void> updateUserRole(String userId, UserRole role) async {
-    await Future.delayed(const Duration(milliseconds: 300));
-    MockData.updateUserRole(userId, role);
-  }
-
-  @override
-  Future<void> suspendUser(String userId, bool suspend) async {
-    await Future.delayed(const Duration(milliseconds: 300));
-    if (suspend) {
-      MockData.suspendUser(userId);
-    } else {
-      MockData.unsuspendUser(userId);
-    }
-  }
-
-  @override
-  Future<void> addUser(UserModel user) async {
-    await Future.delayed(const Duration(milliseconds: 300));
-    MockData.addUser(user);
-  }
-
-  @override
-  Future<void> updateUserInfo(String userId, String name, String email, String? phone) async {
-    await Future.delayed(const Duration(milliseconds: 300));
-    // Mock update — find and replace in MockData.users
-    final idx = MockData.users.indexWhere((u) => u.id == userId);
-    if (idx != -1) {
-      MockData.users[idx] = MockData.users[idx].copyWith(name: name, phone: phone);
-    }
-  }
-
-  @override
-  Future<List<Map<String, dynamic>>> getAllRedemptions() async {
-    await Future.delayed(const Duration(milliseconds: 400));
-    return MockData.purchases
-        .where((p) => p.status.name == 'redeemed')
-        .map((p) => {
-              'id': p.id,
-              'customerName': MockData.users
-                  .firstWhere((u) => u.id == p.userId,
-                      orElse: () => MockData.users.first)
-                  .name,
-              'packageName': p.packageTitle,
-              'restaurantId': p.restaurantId,
-              'amountPaid': p.amountPaid,
-              'redeemedAt': (p.lastRedeemedAt ?? p.purchasedAt).toIso8601String(),
-            })
-        .toList();
-  }
 }
 
 // ── Real API ──────────────────────────────────────────────────────────────────
@@ -129,8 +43,15 @@ class ApiAdminService implements AdminService {
   @override
   Future<AdminAnalytics> getAnalytics() async {
     await _dio.client.get(ApiEndpoints.adminAnalytics);
-    // Parse from API — simplified for now
-    return MockData.adminAnalytics();
+    return const AdminAnalytics(
+      totalUsers: 0,
+      totalRestaurants: 0,
+      totalPackagesSold: 0,
+      totalRevenue: 0,
+      redemptionRate: 0,
+      pendingOwnerRequests: 0,
+      revenueByDay: [],
+    );
   }
 
   @override
@@ -169,8 +90,4 @@ class ApiAdminService implements AdminService {
 }
 
 // ── Factory ───────────────────────────────────────────────────────────────────
-AdminService buildAdminService([DioClient? dio]) {
-  if (useMock) return MockAdminService();
-  if (useFirebase) return FirebaseAdminService();
-  return ApiAdminService(dio!);
-}
+AdminService buildAdminService([DioClient? dio]) => FirebaseAdminService();

@@ -11,8 +11,6 @@ import '../../auth/providers/auth_provider.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/errors/app_exception.dart';
 import '../../../core/widgets/primary_button.dart';
-import '../../../mock/mock_data.dart';
-import '../../../mock/mock_flag.dart';
 import '../../../models/meal_package_model.dart';
 
 class PackageFormScreen extends ConsumerStatefulWidget {
@@ -120,27 +118,17 @@ class _PackageFormScreenState extends ConsumerState<PackageFormScreen> {
     }
   }
 
-  /// Returns a persisted URL for the package image.
-  /// In Firebase mode: uploads the selected file to Firebase Storage and
-  ///   returns the download URL. Falls back to the existing URL if no new
-  ///   file was picked.
-  /// In mock mode: returns the local file path (sufficient for development).
   Future<String?> _resolveImageUrl(String ownerId) async {
-    if (_imageFile == null) return _imageUrl; // no change
-    if (useFirebase) {
-      try {
-        final ext = _imageFile!.path.split('.').last;
-        final ref = FirebaseStorage.instance.ref(
-          'packages/$ownerId/${DateTime.now().millisecondsSinceEpoch}.$ext',
-        );
-        await ref.putFile(_imageFile!);
-        return await ref.getDownloadURL();
-      } catch (_) {
-        // Upload failed — keep existing URL rather than storing a broken path
-        return _imageUrl;
-      }
-    } else {
-      return _imageFile!.path; // mock: local path is fine
+    if (_imageFile == null) return _imageUrl;
+    try {
+      final ext = _imageFile!.path.split('.').last;
+      final ref = FirebaseStorage.instance.ref(
+        'packages/$ownerId/${DateTime.now().millisecondsSinceEpoch}.$ext',
+      );
+      await ref.putFile(_imageFile!);
+      return await ref.getDownloadURL();
+    } catch (_) {
+      return _imageUrl;
     }
   }
 
@@ -151,33 +139,23 @@ class _PackageFormScreenState extends ConsumerState<PackageFormScreen> {
     try {
       final ownerId = ref.read(authProvider).state.user!.id;
 
-      // Look up the owner's restaurant — Firestore in production, MockData in dev
-      String restaurantId;
-      String restaurantName;
-      if (useFirebase) {
-        final snap = await FirebaseFirestore.instance
-            .collection('restaurants')
-            .where('ownerId', isEqualTo: ownerId)
-            .limit(1)
-            .get();
-        if (snap.docs.isEmpty) {
-          throw AppException(
-              'No restaurant found for your account. '
-              'Please contact support or create your restaurant first.');
-        }
-        restaurantId = snap.docs.first.id;
-        restaurantName =
-            snap.docs.first.data()['name'] as String? ?? 'My Restaurant';
-      } else {
-        final r = MockData.restaurants.firstWhere(
-            (r) => r.ownerId == ownerId,
-            orElse: () => MockData.restaurants.first);
-        restaurantId = r.id;
-        restaurantName = r.name;
+      final snap = await FirebaseFirestore.instance
+          .collection('restaurants')
+          .where('ownerId', isEqualTo: ownerId)
+          .limit(1)
+          .get();
+      if (snap.docs.isEmpty) {
+        throw const AppException(
+            'No restaurant found for your account. '
+            'Please contact support or create your restaurant first.');
       }
+      final restaurantId = snap.docs.first.id;
+      final restaurantName =
+          snap.docs.first.data()['name'] as String? ?? 'My Restaurant';
 
       final pkg = MealPackageModel(
-        id: widget.existingPackage?.id ?? MockData.generateId(),
+        id: widget.existingPackage?.id ??
+            FirebaseFirestore.instance.collection('packages').doc().id,
         restaurantId: restaurantId,
         restaurantName: restaurantName,
         title: _titleCtrl.text.trim(),

@@ -6,7 +6,6 @@ import '../../../models/user_model.dart';
 import '../../../core/storage/secure_storage_service.dart';
 import '../../../core/services/fcm_service.dart';
 import '../../../services/auth_service.dart';
-import '../../../mock/mock_flag.dart';
 
 // ── Auth State ────────────────────────────────────────────────────────────────
 class AuthState {
@@ -44,33 +43,26 @@ class AuthNotifier extends ChangeNotifier {
     _restoreSession();
   }
 
-  // Restore user from secure storage on cold start (or Firebase Auth if enabled)
   Future<void> _restoreSession() async {
     _emit(_state.copyWith(isLoading: true));
-    if (useFirebase) {
-      final firebaseUser = FirebaseAuth.instance.currentUser;
-      if (firebaseUser != null) {
-        try {
-          final doc = await FirebaseFirestore.instance
-              .collection('users')
-              .doc(firebaseUser.uid)
-              .get();
-          if (doc.exists) {
-            final user =
-                UserModel.fromJson({'id': firebaseUser.uid, ...doc.data()!});
-            await _storage.saveUser(user);
-            _emit(_state.copyWith(user: user, isLoading: false));
-            // Save FCM token so other devices can push to this user
-            FcmService.saveFcmToken(firebaseUser.uid);
-            return;
-          }
-        } catch (_) {}
-      }
-      _emit(_state.copyWith(isLoading: false));
-    } else {
-      final user = await _storage.getUser();
-      _emit(_state.copyWith(user: user, isLoading: false));
+    final firebaseUser = FirebaseAuth.instance.currentUser;
+    if (firebaseUser != null) {
+      try {
+        final doc = await FirebaseFirestore.instance
+            .collection('users')
+            .doc(firebaseUser.uid)
+            .get();
+        if (doc.exists) {
+          final user =
+              UserModel.fromJson({'id': firebaseUser.uid, ...doc.data()!});
+          await _storage.saveUser(user);
+          _emit(_state.copyWith(user: user, isLoading: false));
+          FcmService.saveFcmToken(firebaseUser.uid);
+          return;
+        }
+      } catch (_) {}
     }
+    _emit(_state.copyWith(isLoading: false));
   }
 
   void _emit(AuthState next) {
@@ -87,7 +79,7 @@ class AuthNotifier extends ChangeNotifier {
       await _storage.saveUser(result.user);
       _emit(AuthState(user: result.user));
       // Save FCM token for push targeting
-      if (useFirebase) FcmService.saveFcmToken(result.user.id);
+      FcmService.saveFcmToken(result.user.id);
     } catch (e) {
       _emit(_state.copyWith(isLoading: false, error: e.toString()));
       rethrow;
@@ -120,7 +112,7 @@ class AuthNotifier extends ChangeNotifier {
       await _storage.saveTokens(result.token, result.refreshToken);
       await _storage.saveUser(result.user);
       _emit(AuthState(user: result.user));
-      if (useFirebase) FcmService.saveFcmToken(result.user.id);
+      FcmService.saveFcmToken(result.user.id);
     } catch (e) {
       _emit(_state.copyWith(isLoading: false, error: e.toString()));
       rethrow;
@@ -135,7 +127,7 @@ class AuthNotifier extends ChangeNotifier {
       await _storage.saveTokens(result.token, result.refreshToken);
       await _storage.saveUser(result.user);
       _emit(AuthState(user: result.user));
-      if (useFirebase) FcmService.saveFcmToken(result.user.id);
+      FcmService.saveFcmToken(result.user.id);
     } catch (e) {
       _emit(_state.copyWith(isLoading: false, error: e.toString()));
       rethrow;
@@ -176,7 +168,7 @@ class AuthNotifier extends ChangeNotifier {
 
   // ── Logout ────────────────────────────────────────────────────────────────
   Future<void> logout() async {
-    if (useFirebase) await FirebaseAuth.instance.signOut();
+    await FirebaseAuth.instance.signOut();
     await _storage.clearAll();
     _emit(const AuthState());
   }

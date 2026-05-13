@@ -3,8 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../models/meal_package_model.dart';
 import '../../../models/analytics_model.dart';
 import '../../../models/purchase_model.dart';
-import '../../../mock/mock_data.dart';
-import '../../../mock/mock_flag.dart';
 import '../../../services/package_service.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../user/providers/restaurant_provider.dart';
@@ -22,6 +20,10 @@ class OwnerPackageNotifier
   final Ref _ref;
 
   Future<void> load() async {
+    if (_ownerId.isEmpty) {
+      state = const AsyncData([]);
+      return;
+    }
     state = const AsyncLoading();
     try {
       final data = await _service.getOwnerPackages(_ownerId);
@@ -82,7 +84,15 @@ final ownerPackageProvider = StateNotifierProvider<OwnerPackageNotifier,
 final ownerAnalyticsProvider =
     FutureProvider.autoDispose<OwnerAnalytics>((ref) async {
   final ownerId = ref.watch(authProvider).state.user?.id ?? '';
-  if (useMock) return MockData.ownerAnalytics(ownerId);
+  if (ownerId.isEmpty) {
+    return const OwnerAnalytics(
+      totalRevenue: 0,
+      totalRedemptions: 0,
+      activePackages: 0,
+      totalPackages: 0,
+      revenueByDay: [],
+    );
+  }
 
   final db = FirebaseFirestore.instance;
   // Get owner's restaurant IDs
@@ -155,16 +165,7 @@ final ownerAnalyticsProvider =
 final recentTransactionsProvider =
     FutureProvider.autoDispose<List<PurchaseModel>>((ref) async {
   final ownerId = ref.watch(authProvider).state.user?.id ?? '';
-  if (useMock) {
-    final restaurantIds = MockData.restaurants
-        .where((r) => r.ownerId == ownerId)
-        .map((r) => r.id)
-        .toSet();
-    return MockData.purchases
-        .where((p) => restaurantIds.contains(p.restaurantId))
-        .toList()
-      ..sort((a, b) => b.purchasedAt.compareTo(a.purchasedAt));
-  }
+  if (ownerId.isEmpty) return [];
 
   final db = FirebaseFirestore.instance;
   final rSnap = await db
@@ -192,11 +193,6 @@ final recentTransactionsProvider =
 /// a local notification whenever a new purchase arrives.
 final ownerPurchaseStreamProvider =
     StreamProvider.autoDispose<List<PurchaseModel>>((ref) async* {
-  if (useMock) {
-    yield [];
-    return;
-  }
-
   final ownerId = ref.watch(authProvider).state.user?.id ?? '';
   if (ownerId.isEmpty) {
     yield [];

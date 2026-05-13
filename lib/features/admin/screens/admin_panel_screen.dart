@@ -785,6 +785,7 @@ class _UserTile extends StatelessWidget {
             if (statusLabel != null) ...[
               const SizedBox(height: 8),
               Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   Container(
                     padding: const EdgeInsets.symmetric(
@@ -805,33 +806,43 @@ class _UserTile extends StatelessWidget {
                     ),
                   ),
                   const Spacer(),
-                  if (user.businessDocumentUrl != null)
-                    TextButton.icon(
-                      icon: const Icon(Icons.description_outlined, size: 14),
-                      label: const Text('View Doc'),
-                      style: TextButton.styleFrom(
-                        foregroundColor: AppColors.info,
-                      ),
-                      onPressed: () => _showDocumentSheet(context, user),
+                  Flexible(
+                    child: Wrap(
+                      alignment: WrapAlignment.end,
+                      children: [
+                        if (user.businessDocumentUrl != null)
+                          TextButton.icon(
+                            icon: const Icon(Icons.description_outlined, size: 14),
+                            label: const Text('View Doc'),
+                            style: TextButton.styleFrom(
+                              foregroundColor: AppColors.info,
+                              padding: const EdgeInsets.symmetric(horizontal: 6),
+                            ),
+                            onPressed: () => _showDocumentSheet(context, user),
+                          ),
+                        if (onApprove != null)
+                          TextButton.icon(
+                            icon: const Icon(Icons.check, size: 14),
+                            label: const Text('Approve'),
+                            style: TextButton.styleFrom(
+                              foregroundColor: AppColors.success,
+                              padding: const EdgeInsets.symmetric(horizontal: 6),
+                            ),
+                            onPressed: onApprove,
+                          ),
+                        if (onReject != null)
+                          TextButton.icon(
+                            icon: const Icon(Icons.close, size: 14),
+                            label: const Text('Reject'),
+                            style: TextButton.styleFrom(
+                              foregroundColor: AppColors.error,
+                              padding: const EdgeInsets.symmetric(horizontal: 6),
+                            ),
+                            onPressed: onReject,
+                          ),
+                      ],
                     ),
-                  if (onApprove != null)
-                    TextButton.icon(
-                      icon: const Icon(Icons.check, size: 14),
-                      label: const Text('Approve'),
-                      style: TextButton.styleFrom(
-                        foregroundColor: AppColors.success,
-                      ),
-                      onPressed: onApprove,
-                    ),
-                  if (onReject != null)
-                    TextButton.icon(
-                      icon: const Icon(Icons.close, size: 14),
-                      label: const Text('Reject'),
-                      style: TextButton.styleFrom(
-                        foregroundColor: AppColors.error,
-                      ),
-                      onPressed: onReject,
-                    ),
+                  ),
                 ],
               ),
             ],

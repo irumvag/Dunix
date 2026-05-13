@@ -2,7 +2,6 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../models/purchase_model.dart';
 import '../../../services/purchase_service.dart';
-import '../../../mock/mock_flag.dart';
 import '../../auth/providers/auth_provider.dart';
 
 final purchaseServiceProvider = Provider<PurchaseService>(
@@ -65,11 +64,6 @@ final purchaseProvider =
 /// notifications and owner-approval notifications).
 final customerPurchaseStreamProvider =
     StreamProvider.autoDispose<List<PurchaseModel>>((ref) async* {
-  if (useMock) {
-    yield [];
-    return;
-  }
-
   final userId = ref.watch(authProvider).state.user?.id;
   if (userId == null || userId.isEmpty) {
     yield [];
@@ -88,11 +82,6 @@ final customerPurchaseStreamProvider =
 /// Real-time stream of the current user's Firestore doc.
 /// Owners watch this for ownerStatus changes (approved / rejected).
 final userDocStreamProvider = StreamProvider.autoDispose<Map<String, dynamic>?>((ref) async* {
-  if (useMock) {
-    yield null;
-    return;
-  }
-
   final userId = ref.watch(authProvider).state.user?.id;
   if (userId == null || userId.isEmpty) {
     yield null;

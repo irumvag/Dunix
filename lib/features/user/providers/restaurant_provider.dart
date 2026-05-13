@@ -79,6 +79,10 @@ class OwnerRestaurantNotifier
   final String _ownerId;
 
   Future<void> load() async {
+    if (_ownerId.isEmpty) {
+      state = const AsyncData(null);
+      return;
+    }
     state = const AsyncLoading();
     try {
       final data = await _service.getRestaurantByOwnerId(_ownerId);

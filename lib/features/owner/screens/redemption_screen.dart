@@ -3,11 +3,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/widgets/primary_button.dart';
+import '../../../core/errors/app_exception.dart';
 import '../../../core/services/fcm_service.dart';
-import '../../../mock/mock_data.dart';
 import '../../../services/purchase_service.dart';
 
 enum _RedemptionState { idle, loading, success, error }
@@ -53,13 +54,16 @@ class _RedemptionScreenState extends ConsumerState<RedemptionScreen>
 
     try {
       final ownerId = ref.read(authProvider).state.user!.id;
-      final ownerRestaurant = MockData.restaurants
-          .firstWhere((r) => r.ownerId == ownerId,
-              orElse: () => MockData.restaurants.first);
+      final rSnap = await FirebaseFirestore.instance
+          .collection('restaurants')
+          .where('ownerId', isEqualTo: ownerId)
+          .limit(1)
+          .get();
+      if (rSnap.docs.isEmpty) throw const AppException('No restaurant found for your account.');
+      final restaurantId = rSnap.docs.first.id;
 
       final service = buildPurchaseService();
-      final result =
-          await service.redeemCode(code, ownerRestaurant.id);
+      final result = await service.redeemCode(code, restaurantId);
 
       await FcmService.notifyRedemptionSuccess(result.purchase.packageTitle);
 

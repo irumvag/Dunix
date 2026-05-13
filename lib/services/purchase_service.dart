@@ -1,7 +1,5 @@
 import '../models/purchase_model.dart';
 import '../models/meal_package_model.dart';
-import '../mock/mock_flag.dart';
-import '../mock/mock_data.dart';
 import '../core/errors/app_exception.dart';
 import '../core/network/dio_client.dart';
 import '../core/constants/api_endpoints.dart';
@@ -39,92 +37,6 @@ class RedemptionResult {
     required this.mealNumber,
     required this.totalMeals,
   });
-}
-
-// ── Mock ──────────────────────────────────────────────────────────────────────
-class MockPurchaseService implements PurchaseService {
-  @override
-  Future<List<PurchaseModel>> getUserPurchases(String userId) async {
-    await Future.delayed(const Duration(milliseconds: 600));
-    return MockData.purchasesForUser(userId);
-  }
-
-  @override
-  Future<PurchaseModel> createPurchase(
-      MealPackageModel package, String userId,
-      {int quantity = 1}) async {
-    await Future.delayed(const Duration(milliseconds: 800));
-
-    if (!package.isAvailable) {
-      throw const AppException('This package is no longer available.');
-    }
-
-    final purchase = PurchaseModel(
-      id: MockData.generateId(),
-      userId: userId,
-      packageId: package.id,
-      restaurantId: package.restaurantId,
-      packageTitle: package.title,
-      restaurantName: package.restaurantName,
-      amountPaid: package.totalPrice(quantity),
-      status: PurchaseStatus.active,
-      purchasedAt: DateTime.now(),
-      expiresAt: package.expiresAt,
-      quantity: quantity,
-    );
-
-    MockData.addPurchase(purchase);
-    MockData.decrementSlots(package.id);
-    return purchase;
-  }
-
-  @override
-  Future<List<String>> generateRedemptionCodes(String purchaseId) async {
-    await Future.delayed(const Duration(milliseconds: 500));
-    return MockData.setRedemptionCodes(purchaseId);
-  }
-
-  @override
-  Future<RedemptionResult> redeemCode(
-      String code, String ownerRestaurantId) async {
-    await Future.delayed(const Duration(milliseconds: 1200));
-
-    final codeUpper = code.toUpperCase();
-
-    // Find the purchase that owns this code
-    PurchaseModel purchase;
-    try {
-      purchase = MockData.purchases.firstWhere(
-          (p) => p.redemptionCodes.contains(codeUpper));
-    } catch (_) {
-      throw AppException.codeNotFound();
-    }
-
-    if (purchase.restaurantId != ownerRestaurantId) {
-      throw AppException.wrongRestaurant();
-    }
-    if (purchase.isCodeUsed(codeUpper)) {
-      throw AppException.alreadyRedeemed(
-          purchase.lastRedeemedAt ?? purchase.purchasedAt);
-    }
-    if (purchase.status == PurchaseStatus.expired ||
-        purchase.expiresAt.isBefore(DateTime.now())) {
-      throw AppException.codeExpired();
-    }
-
-    final redeemedAt = MockData.addUsedCode(purchase.id, codeUpper);
-    // Fetch the updated purchase
-    final updated =
-        MockData.purchases.firstWhere((p) => p.id == purchase.id);
-    final mealNumber = updated.redeemedCount; // already incremented
-
-    return RedemptionResult(
-      purchase: updated,
-      redeemedAt: redeemedAt,
-      mealNumber: mealNumber,
-      totalMeals: updated.quantity,
-    );
-  }
 }
 
 // ── Firebase (Firestore) ──────────────────────────────────────────────────────
@@ -227,8 +139,4 @@ class ApiPurchaseService implements PurchaseService {
 }
 
 // ── Factory ───────────────────────────────────────────────────────────────────
-PurchaseService buildPurchaseService([DioClient? dio]) {
-  if (useMock) return MockPurchaseService();
-  if (useFirebase) return FirebasePurchaseService();
-  return ApiPurchaseService(dio!);
-}
+PurchaseService buildPurchaseService([DioClient? dio]) => FirebasePurchaseService();

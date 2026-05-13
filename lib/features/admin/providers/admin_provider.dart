@@ -1,8 +1,8 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../models/user_model.dart';
 import '../../../models/analytics_model.dart';
 import '../../../models/dispute_model.dart';
-import '../../../mock/mock_data.dart';
 import '../../../services/admin_service.dart';
 import '../../../services/dispute_service.dart';
 
@@ -71,7 +71,7 @@ class AdminUserNotifier extends StateNotifier<AsyncValue<List<UserModel>>> {
 
   Future<void> addUser(String name, String email, UserRole role) async {
     final user = UserModel(
-      id: MockData.generateId(),
+      id: FirebaseFirestore.instance.collection('users').doc().id,
       name: name,
       email: email,
       role: role,
