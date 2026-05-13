@@ -1,0 +1,259 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../features/auth/providers/auth_provider.dart';
+import '../../features/auth/screens/login_screen.dart';
+import '../../features/auth/screens/register_screen.dart';
+import '../../features/auth/screens/forgot_password_screen.dart';
+import '../../features/splash/splash_screen.dart';
+import '../../features/user/screens/home_screen.dart';
+import '../../features/user/screens/package_detail_screen.dart';
+import '../../features/user/screens/checkout_screen.dart';
+import '../../features/user/screens/my_purchases_screen.dart';
+import '../../features/user/screens/restaurant_detail_screen.dart';
+import '../../features/owner/screens/owner_dashboard_screen.dart';
+import '../../features/owner/screens/package_management_screen.dart';
+import '../../features/owner/screens/package_form_screen.dart';
+import '../../features/owner/screens/redemption_screen.dart';
+import '../../features/admin/screens/admin_panel_screen.dart';
+import '../../features/admin/screens/admin_analytics_screen.dart';
+import '../../features/user/screens/profile_screen.dart';
+import '../../features/user/screens/dispute_screen.dart';
+import '../../models/meal_package_model.dart';
+import '../../models/purchase_model.dart' show PurchaseModel;
+import '../../models/restaurant_model.dart';
+import 'route_guards.dart';
+
+// ── Route name constants ───────────────────────────────────────────────────────
+class AppRoutes {
+  static const splash = '/';
+  static const login = '/login';
+  static const register = '/register';
+  static const forgotPassword = '/forgot-password';
+  static const home = '/home';
+  static const packageDetail = '/package/:packageId';
+  static const checkout = '/checkout/:packageId';
+  static const myPurchases = '/my-purchases';
+  static const ownerDashboard = '/owner/dashboard';
+  static const ownerPackages = '/owner/packages';
+  static const ownerPackageForm = '/owner/packages/form';
+  static const ownerRedeem = '/owner/redeem';
+  static const adminPanel = '/admin/panel';
+  static const adminAnalytics = '/admin/analytics';
+  static const restaurantDetail = '/restaurant/:restaurantId';
+  static const profile = '/profile';
+  static const dispute = '/dispute/:purchaseId';
+
+  // Helper builders
+  static String packageDetailPath(String id) => '/package/$id';
+  static String checkoutPath(String id) => '/checkout/$id';
+  static String restaurantDetailPath(String id) => '/restaurant/$id';
+  static String disputePath(String purchaseId) => '/dispute/$purchaseId';
+}
+
+// ── Shell scaffolds ───────────────────────────────────────────────────────────
+class _OwnerShell extends StatelessWidget {
+  final Widget child;
+  final GoRouterState state;
+  const _OwnerShell({required this.child, required this.state});
+
+  @override
+  Widget build(BuildContext context) {
+    final location = state.matchedLocation;
+    int index = 0;
+    if (location.contains('/packages')) index = 1;
+    if (location.contains('/redeem')) index = 2;
+
+    return Scaffold(
+      body: child,
+      bottomNavigationBar: BottomNavigationBar(
+        currentIndex: index,
+        onTap: (i) {
+          switch (i) {
+            case 0:
+              context.go(AppRoutes.ownerDashboard);
+            case 1:
+              context.go(AppRoutes.ownerPackages);
+            case 2:
+              context.go(AppRoutes.ownerRedeem);
+          }
+        },
+        items: const [
+          BottomNavigationBarItem(
+            icon: Icon(Icons.dashboard),
+            label: 'Dashboard',
+          ),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.restaurant_menu),
+            label: 'Packages',
+          ),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.qr_code_scanner),
+            label: 'Redeem',
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AdminShell extends StatelessWidget {
+  final Widget child;
+  final GoRouterState state;
+  const _AdminShell({required this.child, required this.state});
+
+  @override
+  Widget build(BuildContext context) {
+    final location = state.matchedLocation;
+    final index = location.contains('/analytics') ? 1 : 0;
+
+    return Scaffold(
+      body: child,
+      bottomNavigationBar: BottomNavigationBar(
+        currentIndex: index,
+        onTap: (i) {
+          if (i == 0) {
+            context.go(AppRoutes.adminPanel);
+          } else {
+            context.go(AppRoutes.adminAnalytics);
+          }
+        },
+        items: const [
+          BottomNavigationBarItem(
+            icon: Icon(Icons.manage_accounts),
+            label: 'Users',
+          ),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.analytics),
+            label: 'Analytics',
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ── Router provider ───────────────────────────────────────────────────────────
+final appRouterProvider = Provider<GoRouter>((ref) {
+  // Use ref.read — NOT ref.watch — so the GoRouter is only ever created once.
+  // If we watched, every notifyListeners() call (including clearError on each
+  // keystroke) would rebuild this provider and reset navigation to the splash.
+  // The GoRouter already uses refreshListenable: auth to re-run redirects.
+  final auth = ref.read(authProvider);
+
+  return GoRouter(
+    initialLocation: AppRoutes.splash,
+    refreshListenable: auth,
+    redirect: (context, state) => RouteGuards.redirect(auth.state, state),
+    routes: [
+      // ── Splash
+      GoRoute(path: AppRoutes.splash, builder: (_, _) => const SplashScreen()),
+
+      // ── Auth routes
+      GoRoute(path: AppRoutes.login, builder: (_, _) => const LoginScreen()),
+      GoRoute(
+        path: AppRoutes.register,
+        builder: (_, _) => const RegisterScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.forgotPassword,
+        builder: (_, _) => const ForgotPasswordScreen(),
+      ),
+
+      // ── User routes
+      GoRoute(path: AppRoutes.home, builder: (_, _) => const HomeScreen()),
+      GoRoute(
+        path: AppRoutes.packageDetail,
+        builder: (_, s) {
+          final pkg = s.extra as MealPackageModel?;
+          return PackageDetailScreen(
+            packageId: s.pathParameters['packageId']!,
+            package: pkg,
+          );
+        },
+      ),
+      GoRoute(
+        path: AppRoutes.restaurantDetail,
+        builder: (_, s) {
+          final r = s.extra as RestaurantModel?;
+          return RestaurantDetailScreen(
+            restaurantId: s.pathParameters['restaurantId']!,
+            restaurant: r,
+          );
+        },
+      ),
+      GoRoute(
+        path: AppRoutes.checkout,
+        builder: (_, s) {
+          final extra = s.extra;
+          MealPackageModel pkg;
+          int qty = 1;
+          if (extra is Map) {
+            pkg = extra['package'] as MealPackageModel;
+            qty = extra['quantity'] as int? ?? 1;
+          } else {
+            pkg = extra as MealPackageModel;
+          }
+          return CheckoutScreen(package: pkg, quantity: qty);
+        },
+      ),
+      GoRoute(
+        path: AppRoutes.myPurchases,
+        builder: (_, _) => const MyPurchasesScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.profile,
+        builder: (_, _) => const ProfileScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.dispute,
+        builder: (_, s) {
+          final purchase = s.extra as PurchaseModel;
+          return DisputeScreen(purchase: purchase);
+        },
+      ),
+
+      // ── Owner routes (shell with bottom nav)
+      ShellRoute(
+        builder: (_, state, child) => _OwnerShell(state: state, child: child),
+        routes: [
+          GoRoute(
+            path: AppRoutes.ownerDashboard,
+            builder: (_, _) => const OwnerDashboardScreen(),
+          ),
+          GoRoute(
+            path: AppRoutes.ownerPackages,
+            builder: (_, _) => const PackageManagementScreen(),
+          ),
+          GoRoute(
+            path: AppRoutes.ownerPackageForm,
+            builder: (_, s) {
+              final pkg = s.extra as MealPackageModel?;
+              return PackageFormScreen(existingPackage: pkg);
+            },
+          ),
+          GoRoute(
+            path: AppRoutes.ownerRedeem,
+            builder: (_, _) => const RedemptionScreen(),
+          ),
+        ],
+      ),
+
+      // ── Admin routes (shell with bottom nav)
+      ShellRoute(
+        builder: (_, state, child) => _AdminShell(state: state, child: child),
+        routes: [
+          GoRoute(
+            path: AppRoutes.adminPanel,
+            builder: (_, _) => const AdminPanelScreen(),
+          ),
+          GoRoute(
+            path: AppRoutes.adminAnalytics,
+            builder: (_, _) => const AdminAnalyticsScreen(),
+          ),
+        ],
+      ),
+    ],
+  );
+});
