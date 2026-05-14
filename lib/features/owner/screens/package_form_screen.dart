@@ -1,6 +1,5 @@
 import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -10,6 +9,7 @@ import 'package:image_picker/image_picker.dart';
 import '../providers/owner_provider.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../../core/constants/app_colors.dart';
+import '../../../core/services/cloudinary_storage_service.dart';
 import '../../../core/widgets/primary_button.dart';
 import '../../../models/meal_package_model.dart';
 
@@ -118,18 +118,9 @@ class _PackageFormScreenState extends ConsumerState<PackageFormScreen> {
     }
   }
 
-  Future<String?> _resolveImageUrl(String ownerId) async {
+  Future<String?> _resolveImageUrl(String packageId) async {
     if (_imageFile == null) return _imageUrl;
-    try {
-      final ext = _imageFile!.path.split('.').last;
-      final ref = FirebaseStorage.instance.ref(
-        'packages/$ownerId/${DateTime.now().millisecondsSinceEpoch}.$ext',
-      );
-      await ref.putFile(_imageFile!);
-      return await ref.getDownloadURL();
-    } catch (_) {
-      return _imageUrl;
-    }
+    return CloudinaryStorageService.uploadPackageImage(packageId, _imageFile!);
   }
 
   Future<void> _save() async {
@@ -166,9 +157,22 @@ class _PackageFormScreenState extends ConsumerState<PackageFormScreen> {
       final restaurantName =
           snap.docs.first.data()['name'] as String? ?? 'My Restaurant';
 
+      final packageId = widget.existingPackage?.id ??
+          FirebaseFirestore.instance.collection('packages').doc().id;
+
+      // For EDIT mode, the package doc already exists so we can upload now.
+      // For CREATE mode, we must create the doc FIRST (with no image) so that
+      // the storage rule check `firestore.get(/packages/{id}).restaurantId`
+      // succeeds, then upload, then patch the doc with the URL.
+      String? imageUrl;
+      if (_isEditing && _imageFile != null) {
+        imageUrl = await _resolveImageUrl(packageId);
+      } else {
+        imageUrl = _imageUrl;
+      }
+
       final pkg = MealPackageModel(
-        id: widget.existingPackage?.id ??
-            FirebaseFirestore.instance.collection('packages').doc().id,
+        id: packageId,
         restaurantId: restaurantId,
         restaurantName: restaurantName,
         title: _titleCtrl.text.trim(),
@@ -185,7 +189,7 @@ class _PackageFormScreenState extends ConsumerState<PackageFormScreen> {
             .toList(),
         isActive: true,
         discountPercent: _discountPercent,
-        imageUrl: await _resolveImageUrl(ownerId),
+        imageUrl: imageUrl,
         packageType: _packageType,
         mealsPerDay: _packageType.isSubscription ? _mealsPerDay : 1,
       );
@@ -194,6 +198,29 @@ class _PackageFormScreenState extends ConsumerState<PackageFormScreen> {
         await ref.read(ownerPackageProvider.notifier).update(pkg);
       } else {
         await ref.read(ownerPackageProvider.notifier).create(pkg);
+
+        // Now the doc exists — upload the image (if any) and patch the URL.
+        if (_imageFile != null) {
+          try {
+            final url = await _resolveImageUrl(packageId);
+            if (url != null) {
+              await ref
+                  .read(ownerPackageProvider.notifier)
+                  .update(pkg.copyWith(imageUrl: url));
+            }
+          } catch (e) {
+            if (mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text('Package created, but image upload failed: $e'),
+                  backgroundColor: AppColors.warning,
+                  behavior: SnackBarBehavior.floating,
+                  duration: const Duration(seconds: 6),
+                ),
+              );
+            }
+          }
+        }
       }
 
       if (mounted) {

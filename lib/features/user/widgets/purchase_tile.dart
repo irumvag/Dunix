@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import '../providers/purchase_provider.dart';
+import '../providers/restaurant_provider.dart';
 import '../../../models/purchase_model.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/router/app_router.dart';
@@ -22,27 +24,77 @@ class PurchaseTile extends ConsumerStatefulWidget {
 
 class _PurchaseTileState extends ConsumerState<PurchaseTile> {
   bool _generatingCodes = false;
+  bool _cancelling = false;
 
-  Future<void> _generateCodes() async {
+  Future<void> _cancelOrder(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Cancel Order?'),
+        content: const Text(
+            'Are you sure you want to cancel this order? The slot will be returned to the restaurant.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Keep'),
+          ),
+          TextButton(
+            style: TextButton.styleFrom(foregroundColor: AppColors.error),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Cancel Order'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _cancelling = true);
+    try {
+      await ref
+          .read(purchaseServiceProvider)
+          .cancelPurchase(widget.purchase.id);
+      unawaited(ref.read(purchaseProvider.notifier).load());
+      if (mounted) {
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text('Order cancelled'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text('Failed to cancel: $e'),
+            backgroundColor: AppColors.error,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _cancelling = false);
+    }
+  }
+
+  Future<void> _generateCode() async {
     setState(() => _generatingCodes = true);
     try {
-      final codes = await ref
+      final code = await ref
           .read(purchaseServiceProvider)
-          .generateRedemptionCodes(widget.purchase.id);
+          .generateNextCode(widget.purchase.id);
 
+      final updatedCodes = [...widget.purchase.redemptionCodes, code];
       ref
           .read(purchaseProvider.notifier)
-          .updateCodes(widget.purchase.id, codes);
+          .updateCodes(widget.purchase.id, updatedCodes);
 
-      HapticFeedback.heavyImpact();
-
-      // Fire local notification
-      FcmService.notifyCodeGenerated(
-          widget.purchase.packageTitle, codes.first);
+      unawaited(HapticFeedback.heavyImpact());
+      unawaited(FcmService.notifyCodeGenerated(widget.purchase.packageTitle, code));
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('Failed to generate codes: $e'),
+          content: Text('Failed to generate code: $e'),
           backgroundColor: AppColors.error,
           behavior: SnackBarBehavior.floating,
         ));
@@ -136,6 +188,9 @@ class _PurchaseTileState extends ConsumerState<PurchaseTile> {
 
               // ── Code section ─────────────────────────────────────────────
               if (purchase.status == PurchaseStatus.pendingPayment) ...[
+                // Payment instructions
+                _PaymentInfoSection(restaurantId: purchase.restaurantId),
+                const SizedBox(height: 8),
                 Container(
                   padding: const EdgeInsets.symmetric(
                       horizontal: 10, vertical: 8),
@@ -160,7 +215,32 @@ class _PurchaseTileState extends ConsumerState<PurchaseTile> {
                     ],
                   ),
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
+                // Cancel order button (only if not yet rejected)
+                if (!purchase.wasPaymentRejected)
+                  _cancelling
+                      ? const SizedBox(
+                          height: 36,
+                          child: Center(
+                              child: SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(
+                                      strokeWidth: 2))),
+                        )
+                      : OutlinedButton.icon(
+                          onPressed: () => _cancelOrder(context),
+                          icon: const Icon(Icons.cancel_outlined, size: 16),
+                          label: const Text('Cancel Order'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppColors.error,
+                            side:
+                                const BorderSide(color: AppColors.error),
+                            minimumSize:
+                                const Size(double.infinity, 36),
+                          ),
+                        ),
+                const SizedBox(height: 4),
                 // Show Dispute button when payment was explicitly rejected
                 if (purchase.wasPaymentRejected) ...[
                   _DisputeButton(purchase: purchase),
@@ -172,15 +252,15 @@ class _PurchaseTileState extends ConsumerState<PurchaseTile> {
                 _DisputeButton(purchase: purchase),
                 const SizedBox(height: 10),
               ] else if (purchase.status == PurchaseStatus.active) ...[
-                if (!purchase.hasGeneratedCodes) ...[
-                  // No codes yet — generate button
+                if (purchase.canGenerateNextCode) ...[
                   _GenerateCodeButton(
                     isLoading: _generatingCodes,
+                    mealNumber: purchase.usedCodes.length + 1,
                     quantity: purchase.quantity,
-                    onTap: _generatingCodes ? null : _generateCodes,
+                    isFirst: !purchase.hasGeneratedCodes,
+                    onTap: _generatingCodes ? null : _generateCode,
                   ),
-                ] else ...[
-                  // Codes generated — show progress + first unused code
+                ] else if (purchase.hasGeneratedCodes) ...[
                   _CodesProgressRow(purchase: purchase),
                 ],
                 const SizedBox(height: 10),
@@ -347,6 +427,68 @@ class _CodesProgressRow extends StatelessWidget {
   }
 }
 
+// ── Restaurant payment info for pending orders ────────────────────────────────
+class _PaymentInfoSection extends ConsumerWidget {
+  final String restaurantId;
+  const _PaymentInfoSection({required this.restaurantId});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final restaurantAsync =
+        ref.watch(restaurantPaymentInfoProvider(restaurantId));
+    return restaurantAsync.when(
+      loading: () => const SizedBox.shrink(),
+      error: (_, _) => const SizedBox.shrink(),
+      data: (r) {
+        if (r == null) return const SizedBox.shrink();
+        final hasMtn = r.mtnMomoNumber != null;
+        final hasAirtel = r.airtelMoneyNumber != null;
+        if (!hasMtn && !hasAirtel) return const SizedBox.shrink();
+        return Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: AppColors.info.withValues(alpha: 0.07),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: AppColors.info.withValues(alpha: 0.25)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Row(
+                children: [
+                  Icon(Icons.mobile_friendly, size: 13, color: AppColors.info),
+                  SizedBox(width: 6),
+                  Text('Payment Details',
+                      style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                          color: AppColors.info)),
+                ],
+              ),
+              const SizedBox(height: 6),
+              if (r.paymentAccountName != null)
+                Text('Account: ${r.paymentAccountName}',
+                    style: const TextStyle(fontSize: 12)),
+              if (hasMtn) ...[
+                const SizedBox(height: 2),
+                Text('MTN MoMo: ${r.mtnMomoNumber}',
+                    style: const TextStyle(
+                        fontSize: 12, fontWeight: FontWeight.w600)),
+              ],
+              if (hasAirtel) ...[
+                const SizedBox(height: 2),
+                Text('Airtel Money: ${r.airtelMoneyNumber}',
+                    style: const TextStyle(
+                        fontSize: 12, fontWeight: FontWeight.w600)),
+              ],
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
 // ── Sub-widgets ───────────────────────────────────────────────────────────────
 class _StatusBadge extends StatelessWidget {
   final Color color;
@@ -380,16 +522,27 @@ class _StatusBadge extends StatelessWidget {
 
 class _GenerateCodeButton extends StatelessWidget {
   final bool isLoading;
+  final bool isFirst;
+  final int mealNumber;
   final int quantity;
   final VoidCallback? onTap;
 
-  const _GenerateCodeButton(
-      {required this.isLoading,
-      required this.quantity,
-      this.onTap});
+  const _GenerateCodeButton({
+    required this.isLoading,
+    required this.mealNumber,
+    required this.quantity,
+    required this.isFirst,
+    this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
+    final label = isLoading
+        ? 'Generating...'
+        : isFirst
+            ? (quantity > 1 ? 'Generate Meal 1 Code' : 'Generate My Code')
+            : 'Generate Code for Meal $mealNumber';
+
     return GestureDetector(
       onTap: onTap,
       child: Container(
@@ -423,11 +576,7 @@ class _GenerateCodeButton extends StatelessWidget {
                   color: Colors.white, size: 22),
             const SizedBox(width: 10),
             Text(
-              isLoading
-                  ? 'Generating...'
-                  : (quantity > 1
-                      ? 'Generate $quantity Codes'
-                      : 'Generate My Code'),
+              label,
               style: GoogleFonts.lato(
                   color: Colors.white,
                   fontSize: 15,
@@ -628,7 +777,7 @@ class PurchaseDetailSheet extends StatelessWidget {
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
-                        'Go to the Active tab and tap "Generate${p.quantity > 1 ? ' ${p.quantity} Codes' : ' My Code'}" when you\'re at the restaurant.',
+                        'Go to the Active tab and tap "Generate Code" when you\'re at the restaurant to get one code per meal.',
                         style: theme.textTheme.bodySmall
                             ?.copyWith(color: AppColors.textMuted),
                       ),

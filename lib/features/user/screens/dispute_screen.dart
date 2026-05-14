@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:go_router/go_router.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../../core/constants/app_colors.dart';
+import '../../../core/services/cloudinary_storage_service.dart';
 import '../../../models/purchase_model.dart';
 import '../../../models/dispute_model.dart';
 import '../../../services/dispute_service.dart';
@@ -59,11 +60,19 @@ class _DisputeScreenState extends ConsumerState<DisputeScreen> {
     try {
       final user = ref.read(authProvider).user!;
       final p = widget.purchase;
+      final disputeId = FirebaseFirestore.instance.collection('disputes').doc().id;
 
-      final String? proofUrl = _proofImage?.path;
+      String? proofUrl;
+      if (_proofImage != null) {
+        proofUrl = await CloudinaryStorageService.uploadDisputeProof(
+          user.id,
+          disputeId,
+          _proofImage!,
+        );
+      }
 
       final dispute = DisputeModel(
-        id: FirebaseFirestore.instance.collection('disputes').doc().id,
+        id: disputeId,
         purchaseId: p.id,
         customerId: user.id,
         customerName: user.name,

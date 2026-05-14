@@ -21,6 +21,8 @@ import '../../features/admin/screens/admin_analytics_screen.dart';
 import '../../features/user/screens/profile_screen.dart';
 import '../../features/user/screens/dispute_screen.dart';
 import '../../features/owner/screens/restaurant_form_screen.dart';
+import '../../features/owner/screens/workers_management_screen.dart';
+import '../../features/owner/screens/transactions_screen.dart';
 import '../../features/worker/screens/worker_dashboard_screen.dart';
 import '../../models/meal_package_model.dart';
 import '../../models/purchase_model.dart' show PurchaseModel;
@@ -47,6 +49,9 @@ class AppRoutes {
   static const profile = '/profile';
   static const dispute = '/dispute/:purchaseId';
   static const restaurantSetup = '/owner/restaurant-setup';
+  static const restaurantEdit = '/owner/restaurant-edit';
+  static const ownerWorkers = '/owner/workers';
+  static const ownerTransactions = '/owner/transactions';
   static const workerDashboard = '/worker/dashboard';
 
   // Helper builders
@@ -256,6 +261,25 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: AppRoutes.restaurantSetup,
         builder: (_, _) => const RestaurantFormScreen(),
+      ),
+
+      // ── Owner restaurant edit (passes existing restaurant via extra)
+      GoRoute(
+        path: AppRoutes.restaurantEdit,
+        builder: (_, state) =>
+            RestaurantFormScreen(existing: state.extra as RestaurantModel?),
+      ),
+
+      // ── Owner workers management
+      GoRoute(
+        path: AppRoutes.ownerWorkers,
+        builder: (_, _) => const WorkersManagementScreen(),
+      ),
+
+      // ── Owner transactions history
+      GoRoute(
+        path: AppRoutes.ownerTransactions,
+        builder: (_, _) => const TransactionsScreen(),
       ),
 
       // ── Worker routes

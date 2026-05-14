@@ -1,18 +1,19 @@
 import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../../core/constants/app_colors.dart';
+import '../../../core/services/cloudinary_storage_service.dart';
 import '../../../core/widgets/primary_button.dart';
 import '../../../models/restaurant_model.dart';
 import '../../user/providers/restaurant_provider.dart';
 
 class RestaurantFormScreen extends ConsumerStatefulWidget {
-  const RestaurantFormScreen({super.key});
+  final RestaurantModel? existing;
+  const RestaurantFormScreen({super.key, this.existing});
 
   @override
   ConsumerState<RestaurantFormScreen> createState() =>
@@ -21,12 +22,25 @@ class RestaurantFormScreen extends ConsumerStatefulWidget {
 
 class _RestaurantFormScreenState extends ConsumerState<RestaurantFormScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _nameCtrl = TextEditingController();
-  final _descCtrl = TextEditingController();
-  final _cuisineCtrl = TextEditingController();
-  final _addressCtrl = TextEditingController();
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _descCtrl;
+  late final TextEditingController _cuisineCtrl;
+  late final TextEditingController _addressCtrl;
   bool _isLoading = false;
   File? _imageFile;
+
+  bool get _isEdit => widget.existing != null;
+
+  @override
+  void initState() {
+    super.initState();
+    final e = widget.existing;
+    _nameCtrl = TextEditingController(text: e?.name ?? '');
+    _descCtrl = TextEditingController(text: e?.description ?? '');
+    _cuisineCtrl = TextEditingController(
+        text: (e?.cuisine == 'Various' ? '' : e?.cuisine) ?? '');
+    _addressCtrl = TextEditingController(text: e?.address ?? '');
+  }
 
   @override
   void dispose() {
@@ -67,18 +81,9 @@ class _RestaurantFormScreenState extends ConsumerState<RestaurantFormScreen> {
     if (picked != null) setState(() => _imageFile = File(picked.path));
   }
 
-  Future<String?> _uploadImage(String ownerId) async {
+  Future<String?> _uploadImage(String restaurantId) async {
     if (_imageFile == null) return null;
-    try {
-      final ext = _imageFile!.path.split('.').last;
-      final ref = FirebaseStorage.instance.ref(
-        'restaurants/$ownerId/${DateTime.now().millisecondsSinceEpoch}.$ext',
-      );
-      await ref.putFile(_imageFile!);
-      return await ref.getDownloadURL();
-    } catch (_) {
-      return null;
-    }
+    return CloudinaryStorageService.uploadRestaurantImage(restaurantId, _imageFile!);
   }
 
   Future<void> _save() async {
@@ -86,29 +91,84 @@ class _RestaurantFormScreenState extends ConsumerState<RestaurantFormScreen> {
     setState(() => _isLoading = true);
     try {
       final ownerId = ref.read(authProvider).user!.id;
-      final imageUrl = await _uploadImage(ownerId);
-      final restaurant = RestaurantModel(
-        id: FirebaseFirestore.instance.collection('restaurants').doc().id,
-        ownerId: ownerId,
-        name: _nameCtrl.text.trim(),
-        description: _descCtrl.text.trim(),
-        cuisine: _cuisineCtrl.text.trim().isEmpty
-            ? 'Various'
-            : _cuisineCtrl.text.trim(),
-        address: _addressCtrl.text.trim(),
-        isActive: false,
-        imageUrl: imageUrl,
-      );
-      await ref.read(ownerRestaurantProvider.notifier).create(restaurant);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Restaurant created! You can now add meal packages.'),
-            backgroundColor: AppColors.success,
-            behavior: SnackBarBehavior.floating,
-          ),
+      final cuisine = _cuisineCtrl.text.trim().isEmpty
+          ? 'Various'
+          : _cuisineCtrl.text.trim();
+
+      if (_isEdit) {
+        final restaurantId = widget.existing!.id;
+        final imageUrl = await _uploadImage(restaurantId);
+        final updated = widget.existing!.copyWith(
+          name: _nameCtrl.text.trim(),
+          description: _descCtrl.text.trim(),
+          cuisine: cuisine,
+          address: _addressCtrl.text.trim(),
+          imageUrl: imageUrl ?? widget.existing!.imageUrl,
         );
-        context.pop();
+        await ref.read(ownerRestaurantProvider.notifier).updateInfo(updated);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Restaurant updated!'),
+              backgroundColor: AppColors.success,
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+          context.pop();
+        }
+      } else {
+        // 1. Create the restaurant doc first (no image yet) so the storage
+        //    rule check `firestore.get(/restaurants/{id}).ownerId` succeeds
+        //    when we upload below.
+        final restaurantId =
+            FirebaseFirestore.instance.collection('restaurants').doc().id;
+        final restaurant = RestaurantModel(
+          id: restaurantId,
+          ownerId: ownerId,
+          name: _nameCtrl.text.trim(),
+          description: _descCtrl.text.trim(),
+          cuisine: cuisine,
+          address: _addressCtrl.text.trim(),
+          isActive: false,
+        );
+        await ref.read(ownerRestaurantProvider.notifier).create(restaurant);
+
+        // 2. Upload the image (if any) and patch the doc with the URL.
+        if (_imageFile != null) {
+          try {
+            final imageUrl = await _uploadImage(restaurantId);
+            if (imageUrl != null) {
+              final withImage = restaurant.copyWith(imageUrl: imageUrl);
+              await ref
+                  .read(ownerRestaurantProvider.notifier)
+                  .updateInfo(withImage);
+            }
+          } catch (e) {
+            // Restaurant exists; only the image failed. Tell the user but
+            // don't undo the create.
+            if (mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text('Restaurant created, but image upload failed: $e'),
+                  backgroundColor: AppColors.warning,
+                  behavior: SnackBarBehavior.floating,
+                  duration: const Duration(seconds: 6),
+                ),
+              );
+            }
+          }
+        }
+
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Restaurant created! You can now add meal packages.'),
+              backgroundColor: AppColors.success,
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+          context.pop();
+        }
       }
     } catch (e) {
       if (mounted) {
@@ -129,7 +189,7 @@ class _RestaurantFormScreenState extends ConsumerState<RestaurantFormScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Set Up Restaurant'),
+        title: Text(_isEdit ? 'Edit Restaurant' : 'Set Up Restaurant'),
         leading: IconButton(
           icon: const Icon(Icons.close),
           onPressed: () => context.pop(),
@@ -150,14 +210,16 @@ class _RestaurantFormScreenState extends ConsumerState<RestaurantFormScreen> {
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(color: AppColors.primary.withValues(alpha: 0.2)),
                 ),
-                child: const Row(
+                child: Row(
                   children: [
-                    Icon(Icons.storefront, color: AppColors.primary),
-                    SizedBox(width: 12),
+                    const Icon(Icons.storefront, color: AppColors.primary),
+                    const SizedBox(width: 12),
                     Expanded(
                       child: Text(
-                        'Your restaurant profile is shown to customers browsing meal packages.',
-                        style: TextStyle(fontSize: 13, color: AppColors.primary),
+                        _isEdit
+                            ? 'Update your restaurant profile details.'
+                            : 'Your restaurant profile is shown to customers browsing meal packages.',
+                        style: const TextStyle(fontSize: 13, color: AppColors.primary),
                       ),
                     ),
                   ],
@@ -267,7 +329,7 @@ class _RestaurantFormScreenState extends ConsumerState<RestaurantFormScreen> {
               const SizedBox(height: 32),
 
               PrimaryButton(
-                label: 'Create Restaurant',
+                label: _isEdit ? 'Save Changes' : 'Create Restaurant',
                 onPressed: _save,
                 isLoading: _isLoading,
                 icon: Icons.check_circle_outline,

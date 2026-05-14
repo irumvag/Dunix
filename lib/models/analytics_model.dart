@@ -16,6 +16,10 @@ class OwnerAnalytics {
   final int activePackages;
   final int totalPackages;
   final List<RevenueDataPoint> revenueByDay;
+  /// Individual meals redeemed (sum of usedCodes.length across all purchases)
+  final int mealsRedeemed;
+  /// Individual meals purchased but not yet redeemed
+  final int mealsPending;
 
   const OwnerAnalytics({
     required this.totalRevenue,
@@ -23,6 +27,8 @@ class OwnerAnalytics {
     required this.activePackages,
     required this.totalPackages,
     required this.revenueByDay,
+    this.mealsRedeemed = 0,
+    this.mealsPending = 0,
   });
 }
 

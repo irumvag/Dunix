@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -76,10 +77,17 @@ class AuthNotifier extends Notifier<AuthState> implements Listenable {
               UserModel.fromJson({'id': firebaseUser.uid, ...doc.data()!});
           await _storage.saveUser(user);
           _emit(state.copyWith(user: user, isLoading: false));
-          FcmService.saveFcmToken(firebaseUser.uid);
+          unawaited(FcmService.saveFcmToken(firebaseUser.uid));
           return;
         }
-      } catch (_) {}
+      } catch (e, st) {
+        debugPrint('[Auth] _restoreSession failed: $e\n$st');
+        _emit(state.copyWith(
+          isLoading: false,
+          error: 'Could not restore your session. Please log in again.',
+        ));
+        return;
+      }
     }
     _emit(state.copyWith(isLoading: false));
   }
@@ -92,7 +100,7 @@ class AuthNotifier extends Notifier<AuthState> implements Listenable {
       await _storage.saveTokens(result.token, result.refreshToken);
       await _storage.saveUser(result.user);
       _emit(AuthState(user: result.user));
-      FcmService.saveFcmToken(result.user.id);
+      unawaited(FcmService.saveFcmToken(result.user.id));
     } catch (e) {
       _emit(state.copyWith(isLoading: false, error: e.toString()));
       rethrow;
@@ -125,7 +133,7 @@ class AuthNotifier extends Notifier<AuthState> implements Listenable {
       await _storage.saveTokens(result.token, result.refreshToken);
       await _storage.saveUser(result.user);
       _emit(AuthState(user: result.user));
-      FcmService.saveFcmToken(result.user.id);
+      unawaited(FcmService.saveFcmToken(result.user.id));
     } catch (e) {
       _emit(state.copyWith(isLoading: false, error: e.toString()));
       rethrow;
@@ -140,7 +148,7 @@ class AuthNotifier extends Notifier<AuthState> implements Listenable {
       await _storage.saveTokens(result.token, result.refreshToken);
       await _storage.saveUser(result.user);
       _emit(AuthState(user: result.user));
-      FcmService.saveFcmToken(result.user.id);
+      unawaited(FcmService.saveFcmToken(result.user.id));
     } catch (e) {
       _emit(state.copyWith(isLoading: false, error: e.toString()));
       rethrow;
@@ -178,8 +186,32 @@ class AuthNotifier extends Notifier<AuthState> implements Listenable {
     _emit(state.copyWith(user: updated));
   }
 
+  // ── Apply for restaurant owner status ────────────────────────────────────
+  Future<void> applyForOwner({
+    required String businessName,
+    String? businessRegNumber,
+  }) async {
+    final uid = state.user?.id;
+    if (uid == null) return;
+    await FirebaseFirestore.instance.collection('users').doc(uid).update({
+      'ownerStatus': 'pending',
+      if (businessName.isNotEmpty) 'businessName': businessName,
+      if (businessRegNumber?.isNotEmpty == true)
+        'businessRegistrationNumber': businessRegNumber,
+    });
+    final updated = state.user!.copyWith(
+      ownerStatus: OwnerStatus.pending,
+      businessName: businessName.isNotEmpty ? businessName : state.user!.businessName,
+      businessRegistrationNumber:
+          businessRegNumber?.isNotEmpty == true ? businessRegNumber : state.user!.businessRegistrationNumber,
+    );
+    await _storage.saveUser(updated);
+    _emit(state.copyWith(user: updated));
+  }
+
   // ── Logout ────────────────────────────────────────────────────────────────
   Future<void> logout() async {
+    await FcmService.cancelFcmTokenListener();
     await FirebaseAuth.instance.signOut();
     await _storage.clearAll();
     _emit(const AuthState());

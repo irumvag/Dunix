@@ -7,6 +7,23 @@ import '../../../services/package_service.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../user/providers/restaurant_provider.dart';
 
+/// Run a `whereIn` query in chunks of 30 (Firestore's hard cap) and merge the
+/// resulting docs. Returns an empty list if [values] is empty.
+Future<List<QueryDocumentSnapshot<Map<String, dynamic>>>> _whereInChunked(
+  Query<Map<String, dynamic>> Function(List<String> chunk) buildQuery,
+  List<String> values,
+) async {
+  if (values.isEmpty) return const [];
+  final all = <QueryDocumentSnapshot<Map<String, dynamic>>>[];
+  for (var i = 0; i < values.length; i += 30) {
+    final chunk = values.sublist(
+        i, i + 30 > values.length ? values.length : i + 30);
+    final snap = await buildQuery(chunk).get();
+    all.addAll(snap.docs);
+  }
+  return all;
+}
+
 // ── Owner packages ─────────────────────────────────────────────────────────────
 class OwnerPackageNotifier
     extends Notifier<AsyncValue<List<MealPackageModel>>> {
@@ -37,6 +54,7 @@ class OwnerPackageNotifier
   void _invalidateCustomerProviders() {
     ref.invalidate(activePackagesProvider);
     ref.invalidate(restaurantProvider);
+    ref.invalidate(ownerRestaurantProvider);
   }
 
   Future<void> create(MealPackageModel pkg) async {
@@ -107,25 +125,34 @@ final ownerAnalyticsProvider =
     );
   }
 
-  final pSnap = await db
-      .collection('purchases')
-      .where('restaurantId', whereIn: restaurantIds.take(30).toList())
-      .get();
+  final purchaseDocs = await _whereInChunked(
+    (chunk) => db.collection('purchases').where('restaurantId', whereIn: chunk),
+    restaurantIds,
+  );
 
-  final pkgSnap = await db
-      .collection('packages')
-      .where('restaurantId', whereIn: restaurantIds.take(30).toList())
-      .get();
+  final packageDocs = await _whereInChunked(
+    (chunk) => db.collection('packages').where('restaurantId', whereIn: chunk),
+    restaurantIds,
+  );
 
   double totalRevenue = 0;
   int totalRedemptions = 0;
+  int mealsRedeemed = 0;
+  int mealsPending = 0;
   final Map<String, double> revenueMap = {};
 
-  for (final doc in pSnap.docs) {
+  for (final doc in purchaseDocs) {
     final data = doc.data();
     final amount = (data['amountPaid'] as num?)?.toDouble() ?? 0;
+    final status = data['status'] as String? ?? '';
+    final quantity = (data['quantity'] as num?)?.toInt() ?? 1;
+    final usedCodes = (data['usedCodes'] as List<dynamic>?)?.length ?? 0;
+
     totalRevenue += amount;
-    if ((data['status'] as String?) == 'redeemed') totalRedemptions++;
+    if (status == 'redeemed') totalRedemptions++;
+    mealsRedeemed += usedCodes;
+    if (status == 'active') mealsPending += quantity - usedCodes;
+
     final purchasedAt = data['purchasedAt'] as String?;
     if (purchasedAt != null) {
       final day = purchasedAt.substring(0, 10);
@@ -134,7 +161,7 @@ final ownerAnalyticsProvider =
   }
 
   final activePackages =
-      pkgSnap.docs.where((d) => d.data()['isActive'] == true).length;
+      packageDocs.where((d) => d.data()['isActive'] == true).length;
 
   final revenueByDay = revenueMap.entries.map((e) {
     return RevenueDataPoint(
@@ -149,8 +176,10 @@ final ownerAnalyticsProvider =
     totalRevenue: totalRevenue,
     totalRedemptions: totalRedemptions,
     activePackages: activePackages,
-    totalPackages: pkgSnap.docs.length,
+    totalPackages: packageDocs.length,
     revenueByDay: revenueByDay,
+    mealsRedeemed: mealsRedeemed,
+    mealsPending: mealsPending,
   );
 });
 
@@ -168,16 +197,15 @@ final recentTransactionsProvider =
   final restaurantIds = rSnap.docs.map((d) => d.id).toList();
   if (restaurantIds.isEmpty) return [];
 
-  final pSnap = await db
-      .collection('purchases')
-      .where('restaurantId', whereIn: restaurantIds.take(30).toList())
-      .get();
+  final purchaseDocs = await _whereInChunked(
+    (chunk) => db.collection('purchases').where('restaurantId', whereIn: chunk),
+    restaurantIds,
+  );
 
-  final list = pSnap.docs
+  return purchaseDocs
       .map((d) => PurchaseModel.fromJson({'id': d.id, ...d.data()}))
       .toList()
     ..sort((a, b) => b.purchasedAt.compareTo(a.purchasedAt));
-  return list;
 });
 
 // ── Real-time stream of NEW purchases for owner (for push notifications) ────────
@@ -200,6 +228,8 @@ final ownerPurchaseStreamProvider =
     return;
   }
 
+  // Stream is limited to 30 restaurants (Firestore whereIn cap). Multi-stream
+  // merge is non-trivial; one-shot queries above use _whereInChunked instead.
   yield* db
       .collection('purchases')
       .where('restaurantId', whereIn: restaurantIds.take(30).toList())

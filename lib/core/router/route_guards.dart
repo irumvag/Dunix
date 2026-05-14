@@ -49,11 +49,7 @@ class RouteGuards {
     if (isOnAdmin && role != UserRole.admin) return _roleHome(role);
     if (isOnWorker && role != UserRole.worker) return _roleHome(role);
 
-    // Owners cannot access customer-only routes
-    if (role == UserRole.owner) {
-      const ownerBlockedPaths = [AppRoutes.myPurchases];
-      if (ownerBlockedPaths.contains(location)) return _roleHome(role);
-    }
+    // Owners can browse as customers — no blocked paths
 
     return null; // allow
   }

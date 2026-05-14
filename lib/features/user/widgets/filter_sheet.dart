@@ -155,7 +155,7 @@ class _FilterSheetState extends State<FilterSheet> {
   late double _minRating;
   late PackageSort _sort;
 
-  static const _maxPriceLimit = 50000.0;
+  static const _maxPriceLimit = 500000.0;
 
   @override
   void initState() {
@@ -331,7 +331,9 @@ class _FilterSheetState extends State<FilterSheet> {
                   onSelected: (_) => setState(() => _cuisine = null),
                   backgroundColor: theme.colorScheme.surfaceContainerHighest,
                   selectedColor: AppColors.primary.withValues(alpha: 0.18),
-                  side: BorderSide(color: theme.colorScheme.outline.withValues(alpha: 0.4)),
+                  side: BorderSide(
+                    color: theme.colorScheme.outline.withValues(alpha: 0.4),
+                  ),
                   checkmarkColor: AppColors.primary,
                   labelStyle: theme.textTheme.labelMedium,
                 ),
@@ -343,7 +345,9 @@ class _FilterSheetState extends State<FilterSheet> {
                         setState(() => _cuisine = _cuisine == c ? null : c),
                     backgroundColor: theme.colorScheme.surfaceContainerHighest,
                     selectedColor: AppColors.primary.withValues(alpha: 0.18),
-                    side: BorderSide(color: theme.colorScheme.outline.withValues(alpha: 0.4)),
+                    side: BorderSide(
+                      color: theme.colorScheme.outline.withValues(alpha: 0.4),
+                    ),
                     checkmarkColor: AppColors.primary,
                     labelStyle: theme.textTheme.labelMedium,
                   ),
@@ -371,7 +375,9 @@ class _FilterSheetState extends State<FilterSheet> {
                   onSelected: (_) => setState(() => _location = null),
                   backgroundColor: theme.colorScheme.surfaceContainerHighest,
                   selectedColor: AppColors.secondary.withValues(alpha: 0.18),
-                  side: BorderSide(color: theme.colorScheme.outline.withValues(alpha: 0.4)),
+                  side: BorderSide(
+                    color: theme.colorScheme.outline.withValues(alpha: 0.4),
+                  ),
                   checkmarkColor: AppColors.warning,
                   labelStyle: theme.textTheme.labelMedium,
                 ),
@@ -388,9 +394,16 @@ class _FilterSheetState extends State<FilterSheet> {
                         onSelected: (_) => setState(
                           () => _location = _location == l ? null : l,
                         ),
-                        backgroundColor: theme.colorScheme.surfaceContainerHighest,
-                        selectedColor: AppColors.secondary.withValues(alpha: 0.18),
-                        side: BorderSide(color: theme.colorScheme.outline.withValues(alpha: 0.4)),
+                        backgroundColor:
+                            theme.colorScheme.surfaceContainerHighest,
+                        selectedColor: AppColors.secondary.withValues(
+                          alpha: 0.18,
+                        ),
+                        side: BorderSide(
+                          color: theme.colorScheme.outline.withValues(
+                            alpha: 0.4,
+                          ),
+                        ),
                         checkmarkColor: AppColors.warning,
                         labelStyle: theme.textTheme.labelMedium,
                       ),

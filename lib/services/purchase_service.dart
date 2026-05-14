@@ -12,15 +12,18 @@ abstract class PurchaseService {
       MealPackageModel package, String userId,
       {int quantity = 1});
 
-  /// Generates one unique 6-char code per meal (quantity).
-  /// Persists the list and returns it.
-  Future<List<String>> generateRedemptionCodes(String purchaseId);
+  /// Generates exactly ONE redemption code and appends it to [redemptionCodes].
+  /// Call once each time the customer is ready to use a meal.
+  Future<String> generateNextCode(String purchaseId);
 
   /// Validates and redeems exactly one code within a purchase.
   /// Returns a [RedemptionResult] describing which meal was redeemed and
   /// how many remain.
   Future<RedemptionResult> redeemCode(
       String code, String ownerRestaurantId);
+
+  /// Cancels a pending-payment purchase and returns the slot.
+  Future<void> cancelPurchase(String purchaseId);
 }
 
 class RedemptionResult {
@@ -72,8 +75,8 @@ class FirebasePurchaseService implements PurchaseService {
   }
 
   @override
-  Future<List<String>> generateRedemptionCodes(String purchaseId) =>
-      FirestoreService.generateCodes(purchaseId);
+  Future<String> generateNextCode(String purchaseId) =>
+      FirestoreService.generateNextCode(purchaseId);
 
   @override
   Future<RedemptionResult> redeemCode(
@@ -87,6 +90,10 @@ class FirebasePurchaseService implements PurchaseService {
       totalMeals: result.purchase.quantity,
     );
   }
+
+  @override
+  Future<void> cancelPurchase(String purchaseId) =>
+      FirestoreService.cancelPurchase(purchaseId);
 
   String _newId() =>
       DateTime.now().millisecondsSinceEpoch.toRadixString(36).toUpperCase();

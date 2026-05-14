@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -84,14 +85,14 @@ class _RedemptionScreenState extends ConsumerState<RedemptionScreen>
         _resultMessage =
             'Redeemed for ${result.purchase.restaurantName}$mealProgress';
       });
-      _checkAnim.forward(from: 0);
-      HapticFeedback.heavyImpact();
+      unawaited(_checkAnim.forward(from: 0));
+      unawaited(HapticFeedback.heavyImpact());
     } catch (e) {
       setState(() {
         _state = _RedemptionState.error;
         _resultMessage = e.toString();
       });
-      HapticFeedback.vibrate();
+      unawaited(HapticFeedback.vibrate());
     }
   }
 

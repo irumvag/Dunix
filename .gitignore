@@ -48,7 +48,18 @@ verify.md
 
 .claude
 .agents
+skills-lock.json
 
 # Firebase config — contains API keys, never commit these
 lib/firebase_options.dart
 android/app/google-services.json
+ios/Runner/GoogleService-Info.plist
+
+# Signing keys / secrets
+*.jks
+*.keystore
+key.properties
+android/key.properties
+.env
+.env.*
+secrets.properties

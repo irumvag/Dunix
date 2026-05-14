@@ -91,7 +91,7 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
           onRefresh: () async {
             ref.invalidate(ownerAnalyticsProvider);
             ref.invalidate(recentTransactionsProvider);
-            ref.read(ownerRestaurantProvider.notifier).load();
+            await ref.read(ownerRestaurantProvider.notifier).load();
           },
           child: ListView(
             padding: const EdgeInsets.all(16),
@@ -102,12 +102,14 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
                   totalRevenue: analytics.totalRevenue,
                   totalRedemptions: analytics.totalRedemptions,
                   activePackages: analytics.activePackages,
+                  mealsRedeemed: analytics.mealsRedeemed,
+                  mealsPending: analytics.mealsPending,
                 ),
                 loading: () => const SizedBox(
                   height: 80,
                   child: Center(child: CircularProgressIndicator()),
                 ),
-                error: (e, _) => RevenueStatRow(
+                error: (e, _) => const RevenueStatRow(
                   totalRevenue: 0,
                   totalRedemptions: 0,
                   activePackages: 0,
@@ -119,9 +121,12 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
               _PaymentDetailsBanner(restaurant: restaurant),
               const SizedBox(height: 16),
 
-              // ── Setup card — only shown when no restaurant exists ────────
+              // ── Setup / Manage restaurant cards ──────────────────────────
               if (restaurant == null) ...[
                 _RestaurantSetupCard(),
+                const SizedBox(height: 16),
+              ] else ...[
+                _ManageRestaurantCard(restaurant: restaurant),
                 const SizedBox(height: 16),
               ],
 
@@ -154,6 +159,33 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
               // ── Workers quick view ──────────────────────────────────────
               if (restaurant != null) _WorkersCard(restaurantId: restaurant.id),
               if (restaurant != null) const SizedBox(height: 16),
+
+              // ── Transactions shortcut ───────────────────────────────────
+              if (restaurant != null) ...[
+                Card(
+                  margin: EdgeInsets.zero,
+                  child: ListTile(
+                    leading: Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: AppColors.info.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const Icon(Icons.receipt_long_outlined,
+                          color: AppColors.info),
+                    ),
+                    title: const Text(
+                      'All Transactions',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    subtitle: const Text(
+                        'View payment history, filter by status'),
+                    trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+                    onTap: () => context.push(AppRoutes.ownerTransactions),
+                  ),
+                ),
+                const SizedBox(height: 16),
+              ],
 
               // Revenue chart
               Text(
@@ -998,6 +1030,11 @@ class _WorkersCard extends ConsumerWidget {
                       style: theme.textTheme.labelLarge
                           ?.copyWith(fontWeight: FontWeight.bold)),
                 ),
+                TextButton(
+                  style: TextButton.styleFrom(foregroundColor: AppColors.primary),
+                  onPressed: () => context.push(AppRoutes.ownerWorkers),
+                  child: const Text('View all'),
+                ),
                 TextButton.icon(
                   icon: const Icon(Icons.person_add, size: 16),
                   label: const Text('Add'),
@@ -1047,7 +1084,7 @@ class _WorkersCard extends ConsumerWidget {
 
     await showDialog(
       context: context,
-      builder: (_) => AlertDialog(
+      builder: (dialogCtx) => AlertDialog(
         title: const Text('Add Worker'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
@@ -1071,14 +1108,14 @@ class _WorkersCard extends ConsumerWidget {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.pop(dialogCtx),
             child: const Text('Cancel'),
           ),
           ElevatedButton(
             onPressed: () async {
               final email = emailCtrl.text.trim().toLowerCase();
               if (email.isEmpty) return;
-              Navigator.pop(context);
+              Navigator.pop(dialogCtx);
               try {
                 final user = await service.getUserByEmail(email);
                 if (user == null) {
@@ -1170,19 +1207,19 @@ class _WorkerRow extends ConsumerWidget {
   Future<void> _confirmRemove(BuildContext context, WidgetRef ref) async {
     final ok = await showDialog<bool>(
       context: context,
-      builder: (_) => AlertDialog(
+      builder: (dialogCtx) => AlertDialog(
         title: const Text('Remove Worker'),
         content: Text(
             'Remove ${worker.name} from your restaurant? '
             'Their account will revert to a regular user.'),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => Navigator.pop(dialogCtx, false),
             child: const Text('Cancel'),
           ),
           TextButton(
             style: TextButton.styleFrom(foregroundColor: AppColors.error),
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => Navigator.pop(dialogCtx, true),
             child: const Text('Remove'),
           ),
         ],
@@ -1199,6 +1236,119 @@ class _WorkerRow extends ConsumerWidget {
         ));
       }
     }
+  }
+}
+
+// ── Manage restaurant card (shown when restaurant exists) ─────────────────────
+class _ManageRestaurantCard extends StatelessWidget {
+  final RestaurantModel restaurant;
+  const _ManageRestaurantCard({required this.restaurant});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isActive = restaurant.isActive;
+    return Card(
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(
+          color: isActive
+              ? AppColors.success.withValues(alpha: 0.4)
+              : AppColors.warning.withValues(alpha: 0.4),
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: AppColors.primary.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(Icons.storefront,
+                      color: AppColors.primary, size: 20),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        restaurant.name,
+                        style: theme.textTheme.bodyMedium
+                            ?.copyWith(fontWeight: FontWeight.bold),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      Text(
+                        restaurant.address,
+                        style: theme.textTheme.labelSmall
+                            ?.copyWith(color: AppColors.textMuted),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
+                ),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: isActive
+                        ? AppColors.success.withValues(alpha: 0.12)
+                        : AppColors.warning.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    isActive ? 'Active' : 'Inactive',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                      color: isActive ? AppColors.success : AppColors.warning,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            if (restaurant.cuisine.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  const Icon(Icons.restaurant_menu_outlined,
+                      size: 12, color: AppColors.textMuted),
+                  const SizedBox(width: 4),
+                  Text(
+                    restaurant.cuisine,
+                    style: theme.textTheme.labelSmall
+                        ?.copyWith(color: AppColors.textMuted),
+                  ),
+                ],
+              ),
+            ],
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: () =>
+                    context.push(AppRoutes.restaurantEdit, extra: restaurant),
+                icon: const Icon(Icons.edit_outlined, size: 16),
+                label: const Text('Edit Restaurant Profile'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.primary,
+                  side: const BorderSide(color: AppColors.primary),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 

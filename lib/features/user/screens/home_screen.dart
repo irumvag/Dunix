@@ -87,7 +87,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     const SizedBox(height: 2),
                     Text(
                       'What are you craving?',
-                      style: TextStyle(fontFamily: 'serif',
+                      style: GoogleFonts.lato(
                         fontSize: 22,
                         fontWeight: FontWeight.bold,
                         color: Colors.white,
@@ -219,7 +219,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 controller: _searchCtrl,
                 onChanged: (v) => setState(() => _query = v.toLowerCase()),
                 decoration: InputDecoration(
-                  hintText: 'Search restaurants or cuisine…',
+                  hintText: 'Search restaurants, packages or cuisine…',
                   prefixIcon: const Icon(Icons.search),
                   suffixIcon: _query.isNotEmpty
                       ? IconButton(
@@ -356,7 +356,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               var filtered = restaurants.where((r) {
                 if (_query.isNotEmpty &&
                     !r.name.toLowerCase().contains(_query) &&
-                    !r.cuisine.toLowerCase().contains(_query)) {
+                    !r.cuisine.toLowerCase().contains(_query) &&
+                    !r.packages.any(
+                        (p) => p.title.toLowerCase().contains(_query))) {
                   return false;
                 }
                 if (!_filters.matchesRestaurant(r)) return false;

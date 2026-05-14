@@ -60,12 +60,16 @@ class RevenueStatRow extends StatelessWidget {
   final double totalRevenue;
   final int totalRedemptions;
   final int activePackages;
+  final int mealsRedeemed;
+  final int mealsPending;
 
   const RevenueStatRow({
     super.key,
     required this.totalRevenue,
     required this.totalRedemptions,
     required this.activePackages,
+    this.mealsRedeemed = 0,
+    this.mealsPending = 0,
   });
 
   @override
@@ -84,8 +88,8 @@ class RevenueStatRow extends StatelessWidget {
           children: [
             Expanded(
               child: StatCard(
-                label: 'Redemptions',
-                value: '$totalRedemptions',
+                label: 'Meals Redeemed',
+                value: '$mealsRedeemed',
                 icon: Icons.qr_code_scanner,
                 color: AppColors.success,
               ),
@@ -93,10 +97,32 @@ class RevenueStatRow extends StatelessWidget {
             const SizedBox(width: 10),
             Expanded(
               child: StatCard(
+                label: 'Meals Pending',
+                value: '$mealsPending',
+                icon: Icons.pending_outlined,
+                color: AppColors.warning,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: StatCard(
                 label: 'Active Packages',
                 value: '$activePackages',
                 icon: Icons.restaurant_menu,
                 color: AppColors.secondary,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: StatCard(
+                label: 'Orders Redeemed',
+                value: '$totalRedemptions',
+                icon: Icons.verified_outlined,
+                color: AppColors.info,
               ),
             ),
           ],

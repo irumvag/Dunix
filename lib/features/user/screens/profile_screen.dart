@@ -713,6 +713,20 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               const SizedBox(height: 8),
             ],
 
+            // ── Become an Owner (regular users only) ──────────────────────────
+            if (user?.role == UserRole.user) ...[
+              Padding(
+                padding: const EdgeInsets.only(left: 4, bottom: 8),
+                child: Text('Restaurant Owner',
+                    style: theme.textTheme.labelLarge
+                        ?.copyWith(color: AppColors.textMuted, letterSpacing: 0.8)),
+              ),
+              _BecomeOwnerCard(user: user!),
+              const SizedBox(height: 24),
+              const Divider(),
+              const SizedBox(height: 8),
+            ],
+
             // ── Appearance ────────────────────────────────────────────────────
             Padding(
               padding: const EdgeInsets.only(left: 4, bottom: 8),
@@ -902,6 +916,224 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             )
           : null,
     );
+  }
+}
+
+// ── Become Owner card ─────────────────────────────────────────────────────────
+class _BecomeOwnerCard extends ConsumerWidget {
+  final UserModel user;
+  const _BecomeOwnerCard({required this.user});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final status = user.ownerStatus;
+
+    if (status == OwnerStatus.approved) return const SizedBox.shrink();
+
+    if (status == OwnerStatus.pending) {
+      return Card(
+        margin: EdgeInsets.zero,
+        color: AppColors.warning.withValues(alpha: 0.08),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(color: AppColors.warning.withValues(alpha: 0.35)),
+        ),
+        child: const ListTile(
+          leading: Icon(Icons.hourglass_top_outlined, color: AppColors.warning),
+          title: Text('Application Under Review',
+              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+          subtitle: Text(
+            'We are reviewing your request. You will be notified when approved.',
+            style: TextStyle(fontSize: 12),
+          ),
+        ),
+      );
+    }
+
+    if (status == OwnerStatus.rejected) {
+      return Card(
+        margin: EdgeInsets.zero,
+        color: AppColors.error.withValues(alpha: 0.06),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(color: AppColors.error.withValues(alpha: 0.3)),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Row(
+                children: [
+                  Icon(Icons.cancel_outlined, color: AppColors.error, size: 18),
+                  SizedBox(width: 8),
+                  Text('Application Rejected',
+                      style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.error)),
+                ],
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'Your previous application was not approved. You may apply again.',
+                style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+              ),
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: () => _showApplyDialog(context, ref),
+                  icon: const Icon(Icons.refresh, size: 16),
+                  label: const Text('Apply Again'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.error,
+                    side: const BorderSide(color: AppColors.error),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    // status == null — no application yet
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Row(
+              children: [
+                Icon(Icons.storefront_outlined, color: AppColors.primary, size: 20),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Become a Restaurant Owner',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              'List your restaurant and sell reduced-price meal packages to customers.',
+              style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: () => _showApplyDialog(context, ref),
+                icon: const Icon(Icons.send_outlined, size: 16),
+                label: const Text('Apply Now'),
+                style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.primary),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showApplyDialog(BuildContext context, WidgetRef ref) async {
+    final nameCtrl = TextEditingController(text: ref.read(authProvider).user?.businessName ?? '');
+    final regCtrl = TextEditingController(
+        text: ref.read(authProvider).user?.businessRegistrationNumber ?? '');
+    bool submitting = false;
+
+    await showDialog(
+      context: context,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (dialogCtx, setDialogState) => AlertDialog(
+          title: const Text('Apply to Become an Owner'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'Provide your business details. An admin will review and approve your request.',
+                style: TextStyle(fontSize: 13, color: AppColors.textMuted),
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                controller: nameCtrl,
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(
+                  labelText: 'Business Name *',
+                  prefixIcon: Icon(Icons.storefront_outlined),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: regCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Business Registration Number',
+                  prefixIcon: Icon(Icons.badge_outlined),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: submitting ? null : () => Navigator.pop(dialogCtx),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: submitting
+                  ? null
+                  : () async {
+                      final name = nameCtrl.text.trim();
+                      if (name.isEmpty) return;
+                      setDialogState(() => submitting = true);
+                      try {
+                        await ref.read(authProvider.notifier).applyForOwner(
+                          businessName: name,
+                          businessRegNumber: regCtrl.text.trim().isEmpty
+                              ? null
+                              : regCtrl.text.trim(),
+                        );
+                        if (dialogCtx.mounted) Navigator.pop(dialogCtx);
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                  'Application submitted! We will review it soon.'),
+                              backgroundColor: AppColors.success,
+                              behavior: SnackBarBehavior.floating,
+                            ),
+                          );
+                        }
+                      } catch (e) {
+                        setDialogState(() => submitting = false);
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(e.toString()),
+                              backgroundColor: AppColors.error,
+                              behavior: SnackBarBehavior.floating,
+                            ),
+                          );
+                        }
+                      }
+                    },
+              child: submitting
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2, color: Colors.white),
+                    )
+                  : const Text('Submit'),
+            ),
+          ],
+        ),
+      ),
+    );
+    nameCtrl.dispose();
+    regCtrl.dispose();
   }
 }
 

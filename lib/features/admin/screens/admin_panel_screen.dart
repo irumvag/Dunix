@@ -6,10 +6,12 @@ import 'package:intl/intl.dart';
 import 'package:go_router/go_router.dart';
 import '../providers/admin_provider.dart';
 import '../../auth/providers/auth_provider.dart';
+import '../../user/providers/restaurant_provider.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/services/fcm_service.dart';
 import '../../../models/user_model.dart';
+import '../../../models/restaurant_model.dart';
 import '../../../models/dispute_model.dart';
 
 class AdminPanelScreen extends ConsumerWidget {
@@ -149,6 +151,15 @@ class AdminPanelScreen extends ConsumerWidget {
                     onSuspend: () => _toggleSuspend(context, ref, u),
                   ),
                 ),
+                const SizedBox(height: 20),
+
+                // ── Restaurants ─────────────────────────────────────────────
+                const _SectionHeader(
+                  title: 'Restaurants',
+                  color: AppColors.primary,
+                ),
+                const SizedBox(height: 8),
+                const _RestaurantsSection(),
                 const SizedBox(height: 20),
 
                 // ── Disputes ────────────────────────────────────────────────
@@ -442,14 +453,23 @@ class AdminPanelScreen extends ConsumerWidget {
             ),
             ElevatedButton(
               onPressed: () async {
-                if (nameCtrl.text.trim().isEmpty ||
-                    emailCtrl.text.trim().isEmpty) {
+                final name = nameCtrl.text.trim();
+                final email = emailCtrl.text.trim();
+                if (name.isEmpty || email.isEmpty) return;
+                if (!email.contains('@') || !email.contains('.')) {
+                  ScaffoldMessenger.of(ctx).showSnackBar(
+                    const SnackBar(
+                      content: Text('Please enter a valid email address.'),
+                      backgroundColor: AppColors.error,
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
                   return;
                 }
                 Navigator.pop(ctx);
                 await ref
                     .read(adminUserProvider.notifier)
-                    .addUser(nameCtrl.text.trim(), emailCtrl.text.trim(), role);
+                    .addUser(name, email, role);
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(
@@ -466,6 +486,107 @@ class AdminPanelScreen extends ConsumerWidget {
         ),
       ),
     );
+  }
+}
+
+// ── Restaurants management section ───────────────────────────────────────────
+class _RestaurantsSection extends ConsumerStatefulWidget {
+  const _RestaurantsSection();
+
+  @override
+  ConsumerState<_RestaurantsSection> createState() =>
+      _RestaurantsSectionState();
+}
+
+class _RestaurantsSectionState extends ConsumerState<_RestaurantsSection> {
+  final Set<String> _toggling = {};
+
+  @override
+  Widget build(BuildContext context) {
+    final restaurantsAsync = ref.watch(adminAllRestaurantsProvider);
+    final theme = Theme.of(context);
+
+    return restaurantsAsync.when(
+      loading: () =>
+          const SizedBox(height: 60, child: Center(child: CircularProgressIndicator())),
+      error: (e, _) => Text('Error: $e',
+          style: const TextStyle(color: AppColors.error)),
+      data: (restaurants) {
+        if (restaurants.isEmpty) {
+          return const Text('No restaurants found.',
+              style: TextStyle(color: AppColors.textMuted));
+        }
+        return Column(
+          children: restaurants.map((r) {
+            final isToggling = _toggling.contains(r.id);
+            return Card(
+              margin: const EdgeInsets.only(bottom: 8),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+                side: BorderSide(
+                  color: r.isActive
+                      ? AppColors.success.withValues(alpha: 0.3)
+                      : AppColors.textMuted.withValues(alpha: 0.3),
+                ),
+              ),
+              child: ListTile(
+                leading: CircleAvatar(
+                  backgroundColor: r.isActive
+                      ? AppColors.success.withValues(alpha: 0.12)
+                      : Colors.grey.shade200,
+                  child: Icon(Icons.storefront,
+                      color: r.isActive
+                          ? AppColors.success
+                          : AppColors.textMuted,
+                      size: 20),
+                ),
+                title: Text(r.name,
+                    style: theme.textTheme.bodyMedium
+                        ?.copyWith(fontWeight: FontWeight.bold)),
+                subtitle: Text(r.address,
+                    style: theme.textTheme.labelSmall
+                        ?.copyWith(color: AppColors.textMuted),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis),
+                trailing: isToggling
+                    ? const SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(strokeWidth: 2))
+                    : Switch(
+                        value: r.isActive,
+                        activeThumbColor: AppColors.success,
+                        activeTrackColor:
+                            AppColors.success.withValues(alpha: 0.4),
+                        onChanged: (_) => _toggleActive(r),
+                      ),
+              ),
+            );
+          }).toList(),
+        );
+      },
+    );
+  }
+
+  Future<void> _toggleActive(RestaurantModel r) async {
+    setState(() => _toggling.add(r.id));
+    try {
+      final service = ref.read(restaurantServiceProvider);
+      await service.toggleRestaurantActive(r.id, !r.isActive);
+      ref.invalidate(adminAllRestaurantsProvider);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Failed: $e'),
+            backgroundColor: AppColors.error,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _toggling.remove(r.id));
+    }
   }
 }
 
@@ -897,7 +1018,6 @@ class _BusinessDocSheet extends StatelessWidget {
     final theme = Theme.of(context);
     final dateFmt = DateFormat('d MMM yyyy, HH:mm');
     final docUrl = user.businessDocumentUrl!;
-    final isLocal = !docUrl.startsWith('http');
 
     return DraggableScrollableSheet(
       initialChildSize: 0.75,
@@ -974,17 +1094,11 @@ class _BusinessDocSheet extends StatelessWidget {
 
             ClipRRect(
               borderRadius: BorderRadius.circular(12),
-              child: isLocal
-                  ? Image.file(
-                      File(docUrl),
-                      fit: BoxFit.contain,
-                      errorBuilder: (_, _, _) => _docError(),
-                    )
-                  : Image.network(
-                      docUrl,
-                      fit: BoxFit.contain,
-                      errorBuilder: (_, _, _) => _docError(),
-                    ),
+              child: Image.network(
+                docUrl,
+                fit: BoxFit.contain,
+                errorBuilder: (_, _, _) => _docError(),
+              ),
             ),
           ],
         ),

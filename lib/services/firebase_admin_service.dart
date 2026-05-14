@@ -150,7 +150,7 @@ class FirebaseAdminService implements AdminService {
       return {
         'id': d.id,
         'customerName': nameMap[uid] ?? 'Unknown',
-        'packageName': data['packageName'] as String? ?? '',
+        'packageName': data['packageTitle'] as String? ?? '',
         'restaurantId': data['restaurantId'] as String? ?? '',
         'amountPaid': (data['amountPaid'] as num?)?.toDouble() ?? 0.0,
         'redeemedAt': data['lastRedeemedAt'] ?? data['purchasedAt'] ?? '',

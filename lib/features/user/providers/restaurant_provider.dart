@@ -138,6 +138,23 @@ final workerListProvider = FutureProvider.autoDispose<List<UserModel>>((ref) asy
   return service.getWorkers(restaurant.id);
 });
 
+// ── Admin: all restaurants regardless of active status ──────────────────────────
+final adminAllRestaurantsProvider = FutureProvider.autoDispose<List<RestaurantModel>>((ref) async {
+  final service = ref.read(restaurantServiceProvider);
+  return service.adminGetAllRestaurants();
+});
+
+// ── Payment info for a specific restaurant (used in pending-payment tiles) ──────
+final restaurantPaymentInfoProvider =
+    FutureProvider.autoDispose.family<RestaurantModel?, String>((ref, restaurantId) async {
+  final service = ref.read(restaurantServiceProvider);
+  try {
+    return await service.getRestaurantById(restaurantId);
+  } catch (_) {
+    return null;
+  }
+});
+
 // ── Worker's restaurant (for workers, load by restaurantId from user doc) ──────
 final workerRestaurantProvider = FutureProvider.autoDispose<RestaurantModel?>((ref) async {
   final user = ref.watch(authProvider).user;

@@ -21,7 +21,17 @@ class FirebaseDisputeService implements DisputeService {
 
   @override
   Future<void> submitDispute(DisputeModel dispute) async {
-    await _db.collection(_col).doc(dispute.id).set(dispute.toJson());
+    final data = dispute.toJson();
+    if ((data['ownerId'] as String?)?.isEmpty ?? true) {
+      final restaurantSnap =
+          await _db.collection('restaurants').doc(dispute.restaurantId).get();
+      final ownerId = restaurantSnap.data()?['ownerId'] as String?;
+      if (ownerId == null || ownerId.isEmpty) {
+        throw Exception('Cannot file dispute: restaurant has no owner.');
+      }
+      data['ownerId'] = ownerId;
+    }
+    await _db.collection(_col).doc(dispute.id).set(data);
   }
 
   @override

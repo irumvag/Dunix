@@ -69,6 +69,12 @@ class PurchaseModel {
 
   bool get isSubscription => packageType != 'oneTime';
 
+  /// True when the customer can generate the next code:
+  /// either no codes yet, or all generated codes are used but meals remain.
+  bool get canGenerateNextCode =>
+      !isFullyRedeemed &&
+      (redemptionCodes.isEmpty || usedCodes.length >= redemptionCodes.length);
+
   /// True when the owner explicitly rejected this payment (not a natural expiry).
   bool get wasPaymentRejected => paymentRejectedAt != null;
 

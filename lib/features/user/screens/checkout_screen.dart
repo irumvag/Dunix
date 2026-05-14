@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -71,8 +72,8 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
       await FcmService.notifyPurchaseConfirmed(purchase.packageTitle);
 
       setState(() => _completedPurchase = purchase);
-      _checkAnim.forward();
-      HapticFeedback.heavyImpact();
+      unawaited(_checkAnim.forward());
+      unawaited(HapticFeedback.heavyImpact());
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
