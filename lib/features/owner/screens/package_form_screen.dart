@@ -5,11 +5,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../../core/router/app_router.dart';
 import 'package:image_picker/image_picker.dart';
 import '../providers/owner_provider.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../../core/constants/app_colors.dart';
-import '../../../core/errors/app_exception.dart';
 import '../../../core/widgets/primary_button.dart';
 import '../../../models/meal_package_model.dart';
 
@@ -145,9 +145,22 @@ class _PackageFormScreenState extends ConsumerState<PackageFormScreen> {
           .limit(1)
           .get();
       if (snap.docs.isEmpty) {
-        throw const AppException(
-            'No restaurant found for your account. '
-            'Please contact support or create your restaurant first.');
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: const Text('Set up your restaurant before adding packages.'),
+              backgroundColor: AppColors.warning,
+              behavior: SnackBarBehavior.floating,
+              action: SnackBarAction(
+                label: 'Set Up',
+                textColor: Colors.white,
+                onPressed: () => context.push(AppRoutes.restaurantSetup),
+              ),
+            ),
+          );
+          setState(() => _isLoading = false);
+        }
+        return;
       }
       final restaurantId = snap.docs.first.id;
       final restaurantName =

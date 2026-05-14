@@ -592,6 +592,9 @@ class _UserTile extends StatelessWidget {
       case UserRole.owner:
         roleColor = AppColors.secondary;
         roleIcon = Icons.restaurant;
+      case UserRole.worker:
+        roleColor = AppColors.success;
+        roleIcon = Icons.badge_outlined;
       case UserRole.user:
         roleColor = AppColors.info;
         roleIcon = Icons.person;
@@ -613,8 +616,16 @@ class _UserTile extends StatelessWidget {
       }
     }
 
+    final isPending = user.ownerStatus == OwnerStatus.pending;
+
     Widget card = Card(
       margin: const EdgeInsets.only(bottom: 8),
+      shape: isPending
+          ? RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: BorderSide(color: AppColors.warning.withValues(alpha: 0.5), width: 1.5),
+            )
+          : null,
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Column(
@@ -792,13 +803,9 @@ class _UserTile extends StatelessWidget {
             if (statusLabel != null) ...[
               const SizedBox(height: 8),
               Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 3,
-                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                     decoration: BoxDecoration(
                       color: statusColor!.withValues(alpha: 0.1),
                       borderRadius: BorderRadius.circular(6),
@@ -812,46 +819,51 @@ class _UserTile extends StatelessWidget {
                       ),
                     ),
                   ),
-                  const Spacer(),
-                  Flexible(
-                    child: Wrap(
-                      alignment: WrapAlignment.end,
-                      children: [
-                        if (user.businessDocumentUrl != null)
-                          TextButton.icon(
-                            icon: const Icon(Icons.description_outlined, size: 14),
-                            label: const Text('View Doc'),
-                            style: TextButton.styleFrom(
-                              foregroundColor: AppColors.info,
-                              padding: const EdgeInsets.symmetric(horizontal: 6),
-                            ),
-                            onPressed: () => _showDocumentSheet(context, user),
-                          ),
-                        if (onApprove != null)
-                          TextButton.icon(
-                            icon: const Icon(Icons.check, size: 14),
-                            label: const Text('Approve'),
-                            style: TextButton.styleFrom(
-                              foregroundColor: AppColors.success,
-                              padding: const EdgeInsets.symmetric(horizontal: 6),
-                            ),
-                            onPressed: onApprove,
-                          ),
-                        if (onReject != null)
-                          TextButton.icon(
-                            icon: const Icon(Icons.close, size: 14),
-                            label: const Text('Reject'),
-                            style: TextButton.styleFrom(
-                              foregroundColor: AppColors.error,
-                              padding: const EdgeInsets.symmetric(horizontal: 6),
-                            ),
-                            onPressed: onReject,
-                          ),
-                      ],
+                  if (user.businessDocumentUrl != null) ...[
+                    const SizedBox(width: 8),
+                    TextButton.icon(
+                      icon: const Icon(Icons.description_outlined, size: 14),
+                      label: const Text('View Doc'),
+                      style: TextButton.styleFrom(
+                        foregroundColor: AppColors.info,
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                      ),
+                      onPressed: () => _showDocumentSheet(context, user),
                     ),
-                  ),
+                  ],
                 ],
               ),
+              if (onApprove != null || onReject != null) ...[
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    if (onReject != null)
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: onReject,
+                          icon: const Icon(Icons.close, size: 16),
+                          label: const Text('Reject'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppColors.error,
+                            side: const BorderSide(color: AppColors.error),
+                          ),
+                        ),
+                      ),
+                    if (onApprove != null && onReject != null) const SizedBox(width: 8),
+                    if (onApprove != null)
+                      Expanded(
+                        child: FilledButton.icon(
+                          onPressed: onApprove,
+                          icon: const Icon(Icons.check, size: 16),
+                          label: const Text('Approve'),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: AppColors.success,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
             ],
           ],
         ),

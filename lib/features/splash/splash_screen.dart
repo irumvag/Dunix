@@ -27,6 +27,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
   static String _roleHome(UserRole role) => switch (role) {
         UserRole.admin => AppRoutes.adminPanel,
         UserRole.owner => AppRoutes.ownerDashboard,
+        UserRole.worker => AppRoutes.workerDashboard,
         UserRole.user => AppRoutes.home,
       };
 

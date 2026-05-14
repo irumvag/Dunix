@@ -1,4 +1,4 @@
-enum UserRole { user, owner, admin }
+enum UserRole { user, owner, worker, admin }
 
 enum OwnerStatus { pending, approved, rejected }
 
@@ -21,6 +21,10 @@ class UserModel {
   final String? businessDocumentUrl;
   final DateTime? businessDocumentUploadedAt;
 
+  // ── Worker field ──────────────────────────────────────────────────────────
+  /// Set when role == worker. Links the worker to a specific restaurant.
+  final String? restaurantId;
+
   const UserModel({
     required this.id,
     required this.name,
@@ -35,6 +39,7 @@ class UserModel {
     this.businessRegistrationNumber,
     this.businessDocumentUrl,
     this.businessDocumentUploadedAt,
+    this.restaurantId,
   });
 
   factory UserModel.fromJson(Map<String, dynamic> json) => UserModel(
@@ -42,7 +47,10 @@ class UserModel {
         name: json['name'] as String,
         email: json['email'] as String,
         phone: json['phone'] as String?,
-        role: UserRole.values.firstWhere((r) => r.name == json['role']),
+        role: UserRole.values.firstWhere(
+          (r) => r.name == json['role'],
+          orElse: () => UserRole.user,
+        ),
         ownerStatus: json['ownerStatus'] != null
             ? OwnerStatus.values.firstWhere((s) => s.name == json['ownerStatus'])
             : null,
@@ -58,6 +66,7 @@ class UserModel {
         businessDocumentUploadedAt: json['businessDocumentUploadedAt'] != null
             ? DateTime.parse(json['businessDocumentUploadedAt'] as String)
             : null,
+        restaurantId: json['restaurantId'] as String?,
       );
 
   Map<String, dynamic> toJson() => {
@@ -78,6 +87,7 @@ class UserModel {
         if (businessDocumentUploadedAt != null)
           'businessDocumentUploadedAt':
               businessDocumentUploadedAt!.toIso8601String(),
+        if (restaurantId != null) 'restaurantId': restaurantId,
       };
 
   UserModel copyWith({
@@ -94,6 +104,8 @@ class UserModel {
     String? businessRegistrationNumber,
     String? businessDocumentUrl,
     DateTime? businessDocumentUploadedAt,
+    String? restaurantId,
+    bool clearRestaurantId = false,
   }) =>
       UserModel(
         id: id ?? this.id,
@@ -111,6 +123,7 @@ class UserModel {
         businessDocumentUrl: businessDocumentUrl ?? this.businessDocumentUrl,
         businessDocumentUploadedAt:
             businessDocumentUploadedAt ?? this.businessDocumentUploadedAt,
+        restaurantId: clearRestaurantId ? null : (restaurantId ?? this.restaurantId),
       );
 
   @override

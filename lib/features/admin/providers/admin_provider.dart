@@ -53,9 +53,13 @@ class AdminUserNotifier extends Notifier<AsyncValue<List<UserModel>>> {
   }
 
   Future<void> deleteUser(String userId) async {
-    await _service.deleteUser(userId);
-    state.whenData((users) =>
-        state = AsyncData(users.where((u) => u.id != userId).toList()));
+    final prev = state.asData?.value ?? [];
+    state = AsyncData(prev.where((u) => u.id != userId).toList());
+    try {
+      await _service.deleteUser(userId);
+    } catch (e, st) {
+      state = AsyncError(e, st);
+    }
   }
 
   Future<void> updateRole(String userId, UserRole role) async {

@@ -5,6 +5,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../auth/providers/auth_provider.dart';
+import '../../../models/user_model.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/widgets/primary_button.dart';
 import '../../../core/errors/app_exception.dart';
@@ -53,14 +54,20 @@ class _RedemptionScreenState extends ConsumerState<RedemptionScreen>
     });
 
     try {
-      final ownerId = ref.read(authProvider).user!.id;
-      final rSnap = await FirebaseFirestore.instance
-          .collection('restaurants')
-          .where('ownerId', isEqualTo: ownerId)
-          .limit(1)
-          .get();
-      if (rSnap.docs.isEmpty) throw const AppException('No restaurant found for your account.');
-      final restaurantId = rSnap.docs.first.id;
+      final user = ref.read(authProvider).user!;
+      String restaurantId;
+      if (user.role == UserRole.worker) {
+        if (user.restaurantId == null) throw const AppException('You are not assigned to a restaurant.');
+        restaurantId = user.restaurantId!;
+      } else {
+        final rSnap = await FirebaseFirestore.instance
+            .collection('restaurants')
+            .where('ownerId', isEqualTo: user.id)
+            .limit(1)
+            .get();
+        if (rSnap.docs.isEmpty) throw const AppException('No restaurant found for your account.');
+        restaurantId = rSnap.docs.first.id;
+      }
 
       final service = buildPurchaseService();
       final result = await service.redeemCode(code, restaurantId);

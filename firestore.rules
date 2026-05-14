@@ -23,6 +23,14 @@ service cloud.firestore {
       return isSignedIn() && getRole() == 'owner';
     }
 
+    function isWorkerRole() {
+      return isSignedIn() && getRole() == 'worker';
+    }
+
+    function getWorkerRestaurantId() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.restaurantId;
+    }
+
     function isSuspended() {
       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.suspended == true;
     }
@@ -32,17 +40,19 @@ service cloud.firestore {
     }
 
     // ── Users collection ──────────────────────────────────────────────────────
-    // Users can read/update their own doc. Admins can read/write all.
+    // Users can read their own doc. Owners can list users (to find workers by email).
+    // Workers can read their own doc. Admins can read/write all.
     match /users/{userId} {
-      allow read: if isSignedIn() && (isOwnerOf(userId) || isAdmin());
+      allow get: if isSignedIn() && (isOwnerOf(userId) || isAdmin() || isOwnerRole() || isWorkerRole());
+      allow list: if isSignedIn() && (isAdmin() || isOwnerRole());
       allow create: if isSignedIn() && isOwnerOf(userId);
-      allow update: if isSignedIn() && (isOwnerOf(userId) || isAdmin());
+      allow update: if isSignedIn() && (isOwnerOf(userId) || isAdmin() || isOwnerRole());
       allow delete: if isAdmin();
     }
 
     // ── Restaurants collection ─────────────────────────────────────────────────
     // Any authenticated user can read. Owners can create/update their own.
-    // Admins can write all.
+    // Workers can read their linked restaurant. Admins can write all.
     match /restaurants/{restaurantId} {
       allow read: if isSignedIn();
       allow create: if isOwnerRole() && notSuspended();
@@ -63,20 +73,22 @@ service cloud.firestore {
 
     // ── Purchases collection ───────────────────────────────────────────────────
     // Users can read their own purchases.
-    // Owners can read purchases for their restaurants (for redemption).
+    // Owners can read/update purchases for their restaurants (for redemption/payment).
+    // Workers can read/update purchases for their assigned restaurant.
     // Any authenticated non-suspended user can create a purchase.
-    // Updates allowed for code generation and redemption.
     match /purchases/{purchaseId} {
       allow read: if isSignedIn() && (
         resource.data.userId == request.auth.uid ||
         isOwnerRole() ||
-        isAdmin()
+        isAdmin() ||
+        (isWorkerRole() && resource.data.restaurantId == getWorkerRestaurantId())
       );
       allow create: if isSignedIn() && notSuspended();
       allow update: if isSignedIn() && notSuspended() && (
         resource.data.userId == request.auth.uid ||
         isOwnerRole() ||
-        isAdmin()
+        isAdmin() ||
+        (isWorkerRole() && resource.data.restaurantId == getWorkerRestaurantId())
       );
       allow delete: if isAdmin();
     }

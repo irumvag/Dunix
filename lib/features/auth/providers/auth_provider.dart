@@ -51,7 +51,7 @@ class AuthNotifier extends Notifier<AuthState> implements Listenable {
   @override
   AuthState build() {
     Future(() => _restoreSession());
-    return const AuthState();
+    return const AuthState(isLoading: true);
   }
 
   SecureStorageService get _storage => ref.read(secureStorageProvider);

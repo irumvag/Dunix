@@ -31,17 +31,20 @@ class FirebaseSeed {
         await _signInAsOwner();
         await _seedRestaurant();
         await _seedPackages();
+        await _auth.signOut(); // always sign out after seeding
         debugPrint('[Seed] Done.');
       } else if (restSnap.docs.isEmpty) {
         debugPrint('[Seed] Re-seeding restaurant + packages...');
         await _signInAsOwner();
         await _seedRestaurant();
         await _seedPackages();
+        await _auth.signOut();
         debugPrint('[Seed] Restaurant + packages done.');
       } else if (pkgSnap.docs.isEmpty) {
         debugPrint('[Seed] Re-seeding packages...');
         await _signInAsOwner();
         await _seedPackages();
+        await _auth.signOut();
         debugPrint('[Seed] Packages done.');
       } else {
         debugPrint('[Seed] Already seeded — skipping.');

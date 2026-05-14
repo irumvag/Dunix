@@ -15,6 +15,7 @@ import '../../../core/services/firestore_service.dart';
 import '../../../models/restaurant_model.dart';
 import '../../user/providers/restaurant_provider.dart';
 import '../../user/widgets/export_button.dart';
+import '../../../models/user_model.dart';
 
 class OwnerDashboardScreen extends ConsumerStatefulWidget {
   const OwnerDashboardScreen({super.key});
@@ -118,6 +119,12 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
               _PaymentDetailsBanner(restaurant: restaurant),
               const SizedBox(height: 16),
 
+              // ── Setup card — only shown when no restaurant exists ────────
+              if (restaurant == null) ...[
+                _RestaurantSetupCard(),
+                const SizedBox(height: 16),
+              ],
+
               // Browse Meals card — owner can purchase meals as a customer
               Card(
                 color: AppColors.secondary.withValues(alpha: 0.08),
@@ -142,7 +149,11 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
                   onTap: () => context.push(AppRoutes.home),
                 ),
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 16),
+
+              // ── Workers quick view ──────────────────────────────────────
+              if (restaurant != null) _WorkersCard(restaurantId: restaurant.id),
+              if (restaurant != null) const SizedBox(height: 16),
 
               // Revenue chart
               Text(
@@ -953,6 +964,301 @@ class _DetailRow extends StatelessWidget {
   }
 }
 
+// ── Workers card ──────────────────────────────────────────────────────────────
+class _WorkersCard extends ConsumerWidget {
+  final String restaurantId;
+  const _WorkersCard({required this.restaurantId});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final workersAsync = ref.watch(workerListProvider);
+    final theme = Theme.of(context);
+
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(6),
+                  decoration: BoxDecoration(
+                    color: AppColors.success.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const Icon(Icons.badge_outlined,
+                      color: AppColors.success, size: 18),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text('My Workers',
+                      style: theme.textTheme.labelLarge
+                          ?.copyWith(fontWeight: FontWeight.bold)),
+                ),
+                TextButton.icon(
+                  icon: const Icon(Icons.person_add, size: 16),
+                  label: const Text('Add'),
+                  style: TextButton.styleFrom(foregroundColor: AppColors.primary),
+                  onPressed: () => _showAddWorkerDialog(context, ref),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            workersAsync.when(
+              loading: () => const SizedBox(
+                height: 40,
+                child: Center(
+                    child: CircularProgressIndicator(strokeWidth: 2)),
+              ),
+              error: (e, _) => Text('Failed to load workers',
+                  style:
+                      const TextStyle(color: AppColors.error, fontSize: 12)),
+              data: (workers) {
+                if (workers.isEmpty) {
+                  return Text(
+                    'No workers yet. Tap "Add" to invite a staff member by email.',
+                    style: theme.textTheme.bodySmall
+                        ?.copyWith(color: AppColors.textMuted),
+                  );
+                }
+                return Column(
+                  children: workers
+                      .map((w) => _WorkerRow(
+                            worker: w,
+                            restaurantId: restaurantId,
+                          ))
+                      .toList(),
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showAddWorkerDialog(
+      BuildContext context, WidgetRef ref) async {
+    final emailCtrl = TextEditingController();
+    final service = ref.read(restaurantServiceProvider);
+
+    await showDialog(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('Add Worker'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Enter the email address of the staff member. '
+              'They must already have a DineIX account.',
+              style: TextStyle(fontSize: 13, color: AppColors.textMuted),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: emailCtrl,
+              keyboardType: TextInputType.emailAddress,
+              decoration: const InputDecoration(
+                labelText: 'Worker Email',
+                prefixIcon: Icon(Icons.email_outlined),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              final email = emailCtrl.text.trim().toLowerCase();
+              if (email.isEmpty) return;
+              Navigator.pop(context);
+              try {
+                final user = await service.getUserByEmail(email);
+                if (user == null) {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                      content: Text('No account found with email: $email'),
+                      backgroundColor: AppColors.error,
+                      behavior: SnackBarBehavior.floating,
+                    ));
+                  }
+                  return;
+                }
+                await service.assignWorker(user.id, restaurantId);
+                ref.invalidate(workerListProvider);
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                    content: Text('${user.name} added as worker!'),
+                    backgroundColor: AppColors.success,
+                    behavior: SnackBarBehavior.floating,
+                  ));
+                }
+              } catch (e) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                    content: Text(e.toString()),
+                    backgroundColor: AppColors.error,
+                    behavior: SnackBarBehavior.floating,
+                  ));
+                }
+              }
+            },
+            child: const Text('Add Worker'),
+          ),
+        ],
+      ),
+    );
+    emailCtrl.dispose();
+  }
+}
+
+class _WorkerRow extends ConsumerWidget {
+  final UserModel worker;
+  final String restaurantId;
+  const _WorkerRow({required this.worker, required this.restaurantId});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(
+        children: [
+          CircleAvatar(
+            radius: 16,
+            backgroundColor: AppColors.success.withValues(alpha: 0.12),
+            child: Text(
+              worker.name.isNotEmpty ? worker.name[0].toUpperCase() : '?',
+              style: const TextStyle(
+                  color: AppColors.success,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 13),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(worker.name,
+                    style: theme.textTheme.bodySmall
+                        ?.copyWith(fontWeight: FontWeight.w600)),
+                Text(worker.email,
+                    style: theme.textTheme.labelSmall
+                        ?.copyWith(color: AppColors.textMuted)),
+              ],
+            ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.person_remove_outlined,
+                size: 18, color: AppColors.error),
+            tooltip: 'Remove worker',
+            onPressed: () => _confirmRemove(context, ref),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _confirmRemove(BuildContext context, WidgetRef ref) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('Remove Worker'),
+        content: Text(
+            'Remove ${worker.name} from your restaurant? '
+            'Their account will revert to a regular user.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            style: TextButton.styleFrom(foregroundColor: AppColors.error),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) {
+      final service = ref.read(restaurantServiceProvider);
+      await service.removeWorker(worker.id);
+      ref.invalidate(workerListProvider);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('${worker.name} removed from your restaurant'),
+          behavior: SnackBarBehavior.floating,
+        ));
+      }
+    }
+  }
+}
+
+// ── Restaurant setup card ─────────────────────────────────────────────────────
+class _RestaurantSetupCard extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      color: AppColors.primary.withValues(alpha: 0.06),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: AppColors.primary.withValues(alpha: 0.3)),
+      ),
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: AppColors.primary.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: const Icon(Icons.storefront, color: AppColors.primary, size: 24),
+            ),
+            const SizedBox(width: 14),
+            const Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Create your restaurant',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                  ),
+                  SizedBox(height: 2),
+                  Text(
+                    'Set up your restaurant profile to start listing meal packages.',
+                    style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            FilledButton(
+              onPressed: () => context.push(AppRoutes.restaurantSetup),
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.primary,
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                minimumSize: const Size(60, 36),
+              ),
+              child: const Text('Set Up'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 // ── Payment details banner ────────────────────────────────────────────────────
 class _PaymentDetailsBanner extends StatelessWidget {
   final RestaurantModel? restaurant;
@@ -985,13 +1291,19 @@ class _PaymentDetailsBanner extends StatelessWidget {
                 color: AppColors.warning, size: 20),
           ),
           title: const Text('Payment details not set',
-              style: TextStyle(
-                  fontWeight: FontWeight.w600, fontSize: 13)),
+              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
           subtitle: const Text(
-              'Customers need your MoMo number to pay. Add it in Profile → Payment Details.',
+              'Customers need your MoMo number to pay.',
               style: TextStyle(fontSize: 12)),
-          trailing: const Icon(Icons.chevron_right,
-              color: AppColors.textMuted, size: 18),
+          trailing: FilledButton(
+            onPressed: () => context.push(AppRoutes.profile),
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.warning,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              minimumSize: const Size(60, 34),
+            ),
+            child: const Text('Add', style: TextStyle(fontSize: 13)),
+          ),
           onTap: () => context.push(AppRoutes.profile),
         ),
       );

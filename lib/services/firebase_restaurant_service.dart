@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../models/restaurant_model.dart';
 import '../models/meal_package_model.dart';
+import '../models/user_model.dart';
 import 'restaurant_service.dart';
 
 class FirebaseRestaurantService implements RestaurantService {
@@ -66,6 +67,74 @@ class FirebaseRestaurantService implements RestaurantService {
       'mtnMomoNumber': mtnMomoNumber ?? FieldValue.delete(),
       'airtelMoneyNumber': airtelMoneyNumber ?? FieldValue.delete(),
       'paymentAccountName': paymentAccountName ?? FieldValue.delete(),
+    });
+  }
+
+  @override
+  Future<RestaurantModel> createRestaurant(RestaurantModel restaurant) async {
+    final ref = _db.collection('restaurants').doc();
+    final data = {
+      'ownerId': restaurant.ownerId,
+      'name': restaurant.name,
+      'description': restaurant.description,
+      'address': restaurant.address,
+      'cuisine': restaurant.cuisine,
+      'isActive': false, // inactive until admin approves (or owner is already approved)
+      'rating': restaurant.rating,
+      if (restaurant.imageUrl != null) 'imageUrl': restaurant.imageUrl,
+    };
+    await ref.set(data);
+    return restaurant.copyWith(id: ref.id);
+  }
+
+  @override
+  Future<void> updateRestaurant(RestaurantModel restaurant) async {
+    await _db.collection('restaurants').doc(restaurant.id).update({
+      'name': restaurant.name,
+      'description': restaurant.description,
+      'address': restaurant.address,
+      'cuisine': restaurant.cuisine,
+      if (restaurant.imageUrl != null) 'imageUrl': restaurant.imageUrl,
+    });
+  }
+
+  @override
+  Future<List<UserModel>> getWorkers(String restaurantId) async {
+    final snap = await _db
+        .collection('users')
+        .where('role', isEqualTo: 'worker')
+        .where('restaurantId', isEqualTo: restaurantId)
+        .get();
+    return snap.docs
+        .map((d) => UserModel.fromJson({'id': d.id, ...d.data()}))
+        .toList();
+  }
+
+  @override
+  Future<UserModel?> getUserByEmail(String email) async {
+    final snap = await _db
+        .collection('users')
+        .where('email', isEqualTo: email.trim().toLowerCase())
+        .limit(1)
+        .get();
+    if (snap.docs.isEmpty) return null;
+    final doc = snap.docs.first;
+    return UserModel.fromJson({'id': doc.id, ...doc.data()});
+  }
+
+  @override
+  Future<void> assignWorker(String userId, String restaurantId) async {
+    await _db.collection('users').doc(userId).update({
+      'role': 'worker',
+      'restaurantId': restaurantId,
+    });
+  }
+
+  @override
+  Future<void> removeWorker(String userId) async {
+    await _db.collection('users').doc(userId).update({
+      'role': 'user',
+      'restaurantId': FieldValue.delete(),
     });
   }
 

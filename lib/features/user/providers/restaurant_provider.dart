@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../models/restaurant_model.dart';
 import '../../../models/meal_package_model.dart';
+import '../../../models/user_model.dart';
 import '../../../services/restaurant_service.dart';
 import '../../../services/package_service.dart';
 import '../../auth/providers/auth_provider.dart';
@@ -103,9 +104,48 @@ class OwnerRestaurantNotifier
   void updateLocal(RestaurantModel updated) {
     state = AsyncData(updated);
   }
+
+  Future<void> create(RestaurantModel r) async {
+    state = const AsyncLoading();
+    try {
+      final created = await _service.createRestaurant(r);
+      state = AsyncData(created);
+    } catch (e, s) {
+      state = AsyncError(e, s);
+    }
+  }
+
+  Future<void> updateInfo(RestaurantModel r) async {
+    try {
+      await _service.updateRestaurant(r);
+      state = AsyncData(r);
+    } catch (e, s) {
+      state = AsyncError(e, s);
+    }
+  }
 }
 
 final ownerRestaurantProvider =
     NotifierProvider<OwnerRestaurantNotifier, AsyncValue<RestaurantModel?>>(
   OwnerRestaurantNotifier.new,
 );
+
+// ── Worker management providers ────────────────────────────────────────────────
+final workerListProvider = FutureProvider.autoDispose<List<UserModel>>((ref) async {
+  final restaurant = ref.watch(ownerRestaurantProvider).value;
+  if (restaurant == null) return [];
+  final service = ref.read(restaurantServiceProvider);
+  return service.getWorkers(restaurant.id);
+});
+
+// ── Worker's restaurant (for workers, load by restaurantId from user doc) ──────
+final workerRestaurantProvider = FutureProvider.autoDispose<RestaurantModel?>((ref) async {
+  final user = ref.watch(authProvider).user;
+  if (user?.role != UserRole.worker || user?.restaurantId == null) return null;
+  final service = ref.read(restaurantServiceProvider);
+  try {
+    return await service.getRestaurantById(user!.restaurantId!);
+  } catch (_) {
+    return null;
+  }
+});

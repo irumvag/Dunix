@@ -20,6 +20,8 @@ import '../../features/admin/screens/admin_panel_screen.dart';
 import '../../features/admin/screens/admin_analytics_screen.dart';
 import '../../features/user/screens/profile_screen.dart';
 import '../../features/user/screens/dispute_screen.dart';
+import '../../features/owner/screens/restaurant_form_screen.dart';
+import '../../features/worker/screens/worker_dashboard_screen.dart';
 import '../../models/meal_package_model.dart';
 import '../../models/purchase_model.dart' show PurchaseModel;
 import '../../models/restaurant_model.dart';
@@ -44,6 +46,8 @@ class AppRoutes {
   static const restaurantDetail = '/restaurant/:restaurantId';
   static const profile = '/profile';
   static const dispute = '/dispute/:purchaseId';
+  static const restaurantSetup = '/owner/restaurant-setup';
+  static const workerDashboard = '/worker/dashboard';
 
   // Helper builders
   static String packageDetailPath(String id) => '/package/$id';
@@ -131,6 +135,16 @@ class _AdminShell extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+class _WorkerShell extends StatelessWidget {
+  final Widget child;
+  const _WorkerShell({required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(body: child);
   }
 }
 
@@ -234,6 +248,23 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: AppRoutes.ownerRedeem,
             builder: (_, _) => const RedemptionScreen(),
+          ),
+        ],
+      ),
+
+      // ── Owner restaurant setup (outside shell — full page, back-nav works)
+      GoRoute(
+        path: AppRoutes.restaurantSetup,
+        builder: (_, _) => const RestaurantFormScreen(),
+      ),
+
+      // ── Worker routes
+      ShellRoute(
+        builder: (_, _, child) => _WorkerShell(child: child),
+        routes: [
+          GoRoute(
+            path: AppRoutes.workerDashboard,
+            builder: (_, _) => const WorkerDashboardScreen(),
           ),
         ],
       ),
