@@ -60,6 +60,7 @@ ios/Runner/GoogleService-Info.plist
 *.keystore
 key.properties
 android/key.properties
+android/app/upload-keystore.jks
 .env
 .env.*
 secrets.properties

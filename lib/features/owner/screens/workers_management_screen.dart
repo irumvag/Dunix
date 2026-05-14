@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/constants/app_colors.dart';
+import '../../../core/router/app_router.dart';
 import '../../../models/user_model.dart';
 import '../../user/providers/restaurant_provider.dart';
 
@@ -180,8 +181,15 @@ class _WorkersManagementScreenState
       appBar: AppBar(
         title: const Text('Workers'),
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios),
-          onPressed: () => context.pop(),
+          icon: const Icon(Icons.arrow_back),
+          tooltip: 'Back to dashboard',
+          onPressed: () {
+            if (context.canPop()) {
+              context.pop();
+            } else {
+              context.go(AppRoutes.ownerDashboard);
+            }
+          },
         ),
       ),
       floatingActionButton: restaurantAsync.value != null

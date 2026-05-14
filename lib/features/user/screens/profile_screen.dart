@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/providers/theme_provider.dart';
+import '../../../core/router/app_router.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../../models/user_model.dart';
 import '../../../models/restaurant_model.dart';
@@ -238,12 +240,28 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       });
     });
 
+    final isAdmin = user?.role == UserRole.admin;
+
+    String fallbackRoute() {
+      if (isAdmin) return AppRoutes.adminPanel;
+      if (isOwner) return AppRoutes.ownerDashboard;
+      if (user?.role == UserRole.worker) return AppRoutes.workerDashboard;
+      return AppRoutes.home;
+    }
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Profile'),
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios),
-          onPressed: () => Navigator.of(context).pop(),
+          icon: const Icon(Icons.arrow_back),
+          tooltip: 'Back',
+          onPressed: () {
+            if (context.canPop()) {
+              context.pop();
+            } else {
+              context.go(fallbackRoute());
+            }
+          },
         ),
         actions: [
           if (!_isEditing)
