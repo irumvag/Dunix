@@ -28,7 +28,7 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
     if (!(_formKey.currentState?.validate() ?? false)) return;
     setState(() => _isLoading = true);
     try {
-      await ref.read(authProvider).resetPassword(_emailCtrl.text.trim());
+      await ref.read(authProvider.notifier).resetPassword(_emailCtrl.text.trim());
       if (mounted) setState(() => _sent = true);
     } catch (e) {
       if (mounted) {

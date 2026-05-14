@@ -33,7 +33,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   @override
   void initState() {
     super.initState();
-    final user = ref.read(authProvider).state.user;
+    final user = ref.read(authProvider).user;
     _nameCtrl = TextEditingController(text: user?.name ?? '');
     _phoneCtrl = TextEditingController(text: user?.phone ?? '');
     _businessNameCtrl =
@@ -140,8 +140,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     if (!(_formKey.currentState?.validate() ?? false)) return;
     setState(() => _isSaving = true);
     try {
-      final user = ref.read(authProvider).state.user!;
-      await ref.read(authProvider).updateProfile(
+      final user = ref.read(authProvider).user!;
+      await ref.read(authProvider.notifier).updateProfile(
         _nameCtrl.text.trim(),
         _phoneCtrl.text.trim().isEmpty ? null : _phoneCtrl.text.trim(),
         businessName: user.role == UserRole.owner &&
@@ -179,10 +179,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   }
 
   Future<void> _resetPassword() async {
-    final user = ref.read(authProvider).state.user;
+    final user = ref.read(authProvider).user;
     if (user == null) return;
     try {
-      await ref.read(authProvider).resetPassword(user.email);
+      await ref.read(authProvider.notifier).resetPassword(user.email);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -208,7 +208,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final user = ref.watch(authProvider).state.user;
+    final user = ref.watch(authProvider).user;
     final themeMode = ref.watch(themeModeProvider);
     final themeNotifier = ref.read(themeModeProvider.notifier);
     final isOwner = user?.role == UserRole.owner;
@@ -256,7 +256,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             TextButton(
               onPressed: () {
                 // Reset controllers to current values
-                final u = ref.read(authProvider).state.user;
+                final u = ref.read(authProvider).user;
                 _nameCtrl.text = u?.name ?? '';
                 _phoneCtrl.text = u?.phone ?? '';
                 _businessNameCtrl.text = u?.businessName ?? '';
@@ -722,35 +722,36 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             ),
             Card(
               margin: EdgeInsets.zero,
-              child: Column(
-                children: [
-                  _ThemeRadio(
-                    label: 'System default',
-                    subtitle: 'Follows your device setting',
-                    icon: Icons.brightness_auto_outlined,
-                    value: ThemeMode.system,
-                    groupValue: themeMode,
-                    onChanged: themeNotifier.setMode,
-                  ),
-                  const Divider(height: 1, indent: 56),
-                  _ThemeRadio(
-                    label: 'Light',
-                    subtitle: 'Always use light mode',
-                    icon: Icons.light_mode_outlined,
-                    value: ThemeMode.light,
-                    groupValue: themeMode,
-                    onChanged: themeNotifier.setMode,
-                  ),
-                  const Divider(height: 1, indent: 56),
-                  _ThemeRadio(
-                    label: 'Dark',
-                    subtitle: 'Always use dark mode',
-                    icon: Icons.dark_mode_outlined,
-                    value: ThemeMode.dark,
-                    groupValue: themeMode,
-                    onChanged: themeNotifier.setMode,
-                  ),
-                ],
+              child: RadioGroup<ThemeMode>(
+                groupValue: themeMode,
+                onChanged: (v) => themeNotifier.setMode(v!),
+                child: Column(
+                  children: [
+                    _ThemeRadio(
+                      label: 'System default',
+                      subtitle: 'Follows your device setting',
+                      icon: Icons.brightness_auto_outlined,
+                      value: ThemeMode.system,
+                      selected: themeMode == ThemeMode.system,
+                    ),
+                    const Divider(height: 1, indent: 56),
+                    _ThemeRadio(
+                      label: 'Light',
+                      subtitle: 'Always use light mode',
+                      icon: Icons.light_mode_outlined,
+                      value: ThemeMode.light,
+                      selected: themeMode == ThemeMode.light,
+                    ),
+                    const Divider(height: 1, indent: 56),
+                    _ThemeRadio(
+                      label: 'Dark',
+                      subtitle: 'Always use dark mode',
+                      icon: Icons.dark_mode_outlined,
+                      value: ThemeMode.dark,
+                      selected: themeMode == ThemeMode.dark,
+                    ),
+                  ],
+                ),
               ),
             ),
 
@@ -804,7 +805,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     trailing: const Icon(Icons.chevron_right,
                         color: AppColors.textMuted, size: 18),
                     onTap: () async {
-                      await ref.read(authProvider).logout();
+                      await ref.read(authProvider.notifier).logout();
                     },
                   ),
                 ],
@@ -910,26 +911,21 @@ class _ThemeRadio extends StatelessWidget {
   final String subtitle;
   final IconData icon;
   final ThemeMode value;
-  final ThemeMode groupValue;
-  final ValueChanged<ThemeMode> onChanged;
+  final bool selected;
 
   const _ThemeRadio({
     required this.label,
     required this.subtitle,
     required this.icon,
     required this.value,
-    required this.groupValue,
-    required this.onChanged,
+    required this.selected,
   });
 
   @override
   Widget build(BuildContext context) {
-    final selected = value == groupValue;
     return RadioListTile<ThemeMode>(
       value: value,
-      groupValue: groupValue,
       activeColor: AppColors.primary,
-      onChanged: (v) => onChanged(v!),
       title: Row(
         children: [
           Icon(icon,

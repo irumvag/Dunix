@@ -9,35 +9,34 @@ import '../../user/providers/restaurant_provider.dart';
 
 // ── Owner packages ─────────────────────────────────────────────────────────────
 class OwnerPackageNotifier
-    extends StateNotifier<AsyncValue<List<MealPackageModel>>> {
-  OwnerPackageNotifier(this._service, this._ownerId, this._ref)
-      : super(const AsyncLoading()) {
-    load();
+    extends Notifier<AsyncValue<List<MealPackageModel>>> {
+  @override
+  AsyncValue<List<MealPackageModel>> build() {
+    ref.watch(authProvider); // rebuild when auth changes
+    Future(() => load());
+    return const AsyncLoading();
   }
 
-  final PackageService _service;
-  final String _ownerId;
-  final Ref _ref;
+  PackageService get _service => ref.read(packageServiceProvider);
 
   Future<void> load() async {
-    if (_ownerId.isEmpty) {
+    final ownerId = ref.read(authProvider).user?.id ?? '';
+    if (ownerId.isEmpty) {
       state = const AsyncData([]);
       return;
     }
     state = const AsyncLoading();
     try {
-      final data = await _service.getOwnerPackages(_ownerId);
+      final data = await _service.getOwnerPackages(ownerId);
       state = AsyncData(data);
     } catch (e, st) {
       state = AsyncError(e, st);
     }
   }
 
-  /// Invalidate customer-facing providers so their next access re-fetches fresh
-  /// data after any mutation (create / update / delete / toggle).
   void _invalidateCustomerProviders() {
-    _ref.invalidate(activePackagesProvider);
-    _ref.invalidate(restaurantProvider);
+    ref.invalidate(activePackagesProvider);
+    ref.invalidate(restaurantProvider);
   }
 
   Future<void> create(MealPackageModel pkg) async {
@@ -74,16 +73,13 @@ class OwnerPackageNotifier
   }
 }
 
-final ownerPackageProvider = StateNotifierProvider<OwnerPackageNotifier,
-    AsyncValue<List<MealPackageModel>>>((ref) {
-  final ownerId = ref.watch(authProvider).state.user?.id ?? '';
-  return OwnerPackageNotifier(ref.read(packageServiceProvider), ownerId, ref);
-});
+final ownerPackageProvider = NotifierProvider<OwnerPackageNotifier,
+    AsyncValue<List<MealPackageModel>>>(OwnerPackageNotifier.new);
 
 // ── Owner analytics ────────────────────────────────────────────────────────────
 final ownerAnalyticsProvider =
     FutureProvider.autoDispose<OwnerAnalytics>((ref) async {
-  final ownerId = ref.watch(authProvider).state.user?.id ?? '';
+  final ownerId = ref.watch(authProvider).user?.id ?? '';
   if (ownerId.isEmpty) {
     return const OwnerAnalytics(
       totalRevenue: 0,
@@ -95,7 +91,6 @@ final ownerAnalyticsProvider =
   }
 
   final db = FirebaseFirestore.instance;
-  // Get owner's restaurant IDs
   final rSnap = await db
       .collection('restaurants')
       .where('ownerId', isEqualTo: ownerId)
@@ -112,13 +107,11 @@ final ownerAnalyticsProvider =
     );
   }
 
-  // Get all purchases for those restaurants (batch in 30s if needed)
   final pSnap = await db
       .collection('purchases')
       .where('restaurantId', whereIn: restaurantIds.take(30).toList())
       .get();
 
-  // Get package counts
   final pkgSnap = await db
       .collection('packages')
       .where('restaurantId', whereIn: restaurantIds.take(30).toList())
@@ -164,7 +157,7 @@ final ownerAnalyticsProvider =
 // ── All transactions (payments) for owner's restaurants ───────────────────────
 final recentTransactionsProvider =
     FutureProvider.autoDispose<List<PurchaseModel>>((ref) async {
-  final ownerId = ref.watch(authProvider).state.user?.id ?? '';
+  final ownerId = ref.watch(authProvider).user?.id ?? '';
   if (ownerId.isEmpty) return [];
 
   final db = FirebaseFirestore.instance;
@@ -188,19 +181,15 @@ final recentTransactionsProvider =
 });
 
 // ── Real-time stream of NEW purchases for owner (for push notifications) ────────
-/// Returns a stream that emits the list of purchases for all the owner's
-/// restaurants in real-time. The dashboard uses `ref.listen` on this to fire
-/// a local notification whenever a new purchase arrives.
 final ownerPurchaseStreamProvider =
     StreamProvider.autoDispose<List<PurchaseModel>>((ref) async* {
-  final ownerId = ref.watch(authProvider).state.user?.id ?? '';
+  final ownerId = ref.watch(authProvider).user?.id ?? '';
   if (ownerId.isEmpty) {
     yield [];
     return;
   }
 
   final db = FirebaseFirestore.instance;
-  // First, fetch the owner's restaurant IDs
   final rSnap = await db
       .collection('restaurants')
       .where('ownerId', isEqualTo: ownerId)
@@ -211,10 +200,9 @@ final ownerPurchaseStreamProvider =
     return;
   }
 
-  // Stream purchases for those restaurants
   yield* db
       .collection('purchases')
-      .where('restaurantId', whereIn: restaurantIds.take(10).toList())
+      .where('restaurantId', whereIn: restaurantIds.take(30).toList())
       .snapshots()
       .map((snap) => snap.docs
           .map((d) => PurchaseModel.fromJson({'id': d.id, ...d.data()}))

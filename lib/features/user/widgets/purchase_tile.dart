@@ -272,6 +272,38 @@ class _CodesProgressRow extends StatelessWidget {
                     fontSize: 11, color: AppColors.textMuted)),
           ],
         ),
+        if (purchase.isSubscription && purchase.mealsPerDay > 0) ...[
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              Icon(
+                Icons.today_outlined,
+                size: 12,
+                color: purchase.canRedeemToday
+                    ? AppColors.success
+                    : AppColors.error,
+              ),
+              const SizedBox(width: 4),
+              Text(
+                'Today: ${purchase.todayRedemptions}/${purchase.mealsPerDay} meals',
+                style: TextStyle(
+                  fontSize: 11,
+                  color: purchase.canRedeemToday
+                      ? AppColors.success
+                      : AppColors.error,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              if (!purchase.canRedeemToday) ...[
+                const SizedBox(width: 6),
+                const Text(
+                  '· limit reached',
+                  style: TextStyle(fontSize: 11, color: AppColors.error),
+                ),
+              ],
+            ],
+          ),
+        ],
         const SizedBox(height: 6),
         // Show first unused code inline
         GestureDetector(

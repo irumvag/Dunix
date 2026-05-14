@@ -8,21 +8,22 @@ final purchaseServiceProvider = Provider<PurchaseService>(
   (ref) => buildPurchaseService(),
 );
 
-class PurchaseNotifier
-    extends StateNotifier<AsyncValue<List<PurchaseModel>>> {
-  PurchaseNotifier(this._service, this._userId)
-      : super(const AsyncLoading()) {
-    if (_userId != null) load();
+class PurchaseNotifier extends Notifier<AsyncValue<List<PurchaseModel>>> {
+  @override
+  AsyncValue<List<PurchaseModel>> build() {
+    final userId = ref.watch(authProvider).user?.id;
+    if (userId != null) Future(() => load());
+    return const AsyncLoading();
   }
 
-  final PurchaseService _service;
-  final String? _userId;
+  PurchaseService get _service => ref.read(purchaseServiceProvider);
 
   Future<void> load() async {
-    if (_userId == null) return;
+    final userId = ref.read(authProvider).user?.id;
+    if (userId == null) return;
     state = const AsyncLoading();
     try {
-      final data = await _service.getUserPurchases(_userId);
+      final data = await _service.getUserPurchases(userId);
       state = AsyncData(data);
     } catch (e, st) {
       state = AsyncError(e, st);
@@ -53,18 +54,15 @@ class PurchaseNotifier
 }
 
 final purchaseProvider =
-    StateNotifierProvider<PurchaseNotifier, AsyncValue<List<PurchaseModel>>>(
-  (ref) {
-    final userId = ref.watch(authProvider).state.user?.id;
-    return PurchaseNotifier(ref.read(purchaseServiceProvider), userId);
-  },
+    NotifierProvider<PurchaseNotifier, AsyncValue<List<PurchaseModel>>>(
+  PurchaseNotifier.new,
 );
 
 /// Real-time stream of customer purchases (used for payment-confirmation
 /// notifications and owner-approval notifications).
 final customerPurchaseStreamProvider =
     StreamProvider.autoDispose<List<PurchaseModel>>((ref) async* {
-  final userId = ref.watch(authProvider).state.user?.id;
+  final userId = ref.watch(authProvider).user?.id;
   if (userId == null || userId.isEmpty) {
     yield [];
     return;
@@ -82,7 +80,7 @@ final customerPurchaseStreamProvider =
 /// Real-time stream of the current user's Firestore doc.
 /// Owners watch this for ownerStatus changes (approved / rejected).
 final userDocStreamProvider = StreamProvider.autoDispose<Map<String, dynamic>?>((ref) async* {
-  final userId = ref.watch(authProvider).state.user?.id;
+  final userId = ref.watch(authProvider).user?.id;
   if (userId == null || userId.isEmpty) {
     yield null;
     return;

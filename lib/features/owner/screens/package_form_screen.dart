@@ -137,7 +137,7 @@ class _PackageFormScreenState extends ConsumerState<PackageFormScreen> {
     setState(() => _isLoading = true);
 
     try {
-      final ownerId = ref.read(authProvider).state.user!.id;
+      final ownerId = ref.read(authProvider).user!.id;
 
       final snap = await FirebaseFirestore.instance
           .collection('restaurants')

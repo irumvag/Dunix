@@ -1,8 +1,6 @@
 import '../models/purchase_model.dart';
 import '../models/meal_package_model.dart';
 import '../core/errors/app_exception.dart';
-import '../core/network/dio_client.dart';
-import '../core/constants/api_endpoints.dart';
 import '../core/services/firestore_service.dart';
 
 abstract class PurchaseService {
@@ -94,49 +92,5 @@ class FirebasePurchaseService implements PurchaseService {
       DateTime.now().millisecondsSinceEpoch.toRadixString(36).toUpperCase();
 }
 
-// ── Real REST API (legacy) ────────────────────────────────────────────────────
-class ApiPurchaseService implements PurchaseService {
-  final DioClient _dio;
-  ApiPurchaseService(this._dio);
-
-  @override
-  Future<List<PurchaseModel>> getUserPurchases(String userId) async {
-    final res = await _dio.client.get(ApiEndpoints.purchases);
-    return (res.data['data'] as List)
-        .map((j) => PurchaseModel.fromJson(j as Map<String, dynamic>))
-        .toList();
-  }
-
-  @override
-  Future<PurchaseModel> createPurchase(
-      MealPackageModel package, String userId,
-      {int quantity = 1}) async {
-    final res = await _dio.client.post(ApiEndpoints.purchases,
-        data: {'packageId': package.id, 'quantity': quantity});
-    return PurchaseModel.fromJson(res.data['data'] as Map<String, dynamic>);
-  }
-
-  @override
-  Future<List<String>> generateRedemptionCodes(String purchaseId) async {
-    final res = await _dio.client
-        .post('${ApiEndpoints.purchases}/$purchaseId/generate-codes');
-    return List<String>.from(res.data['codes'] as List);
-  }
-
-  @override
-  Future<RedemptionResult> redeemCode(
-      String code, String ownerRestaurantId) async {
-    final res = await _dio.client.post(ApiEndpoints.redeemCode(code));
-    final purchase =
-        PurchaseModel.fromJson(res.data['purchase'] as Map<String, dynamic>);
-    return RedemptionResult(
-      purchase: purchase,
-      redeemedAt: DateTime.now(),
-      mealNumber: purchase.redeemedCount,
-      totalMeals: purchase.quantity,
-    );
-  }
-}
-
 // ── Factory ───────────────────────────────────────────────────────────────────
-PurchaseService buildPurchaseService([DioClient? dio]) => FirebasePurchaseService();
+PurchaseService buildPurchaseService() => FirebasePurchaseService();

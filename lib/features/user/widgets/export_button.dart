@@ -48,10 +48,10 @@ class _ExportButtonState extends State<ExportButton> {
           File('${dir.path}/${widget.filename}_$dateTag.csv');
       await file.writeAsString(csv);
 
-      await Share.shareXFiles(
-        [XFile(file.path, mimeType: 'text/csv')],
+      await SharePlus.instance.share(ShareParams(
+        files: [XFile(file.path, mimeType: 'text/csv')],
         subject: 'Purchase History Export',
-      );
+      ));
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

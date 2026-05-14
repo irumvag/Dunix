@@ -29,18 +29,18 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   Future<void> _login() async {
     // Clear any previous auth error
-    ref.read(authProvider).clearError();
+    ref.read(authProvider.notifier).clearError();
     if (!(_formKey.currentState?.validate() ?? false)) return;
     await ref
-        .read(authProvider)
+        .read(authProvider.notifier)
         .login(_emailCtrl.text.trim(), _passCtrl.text);
     // On success GoRouter navigates away automatically.
     // On failure the error lands in authState.error which drives the banner.
   }
 
   Future<void> _loginWithGoogle() async {
-    ref.read(authProvider).clearError();
-    await ref.read(authProvider).loginWithGoogle();
+    ref.read(authProvider.notifier).clearError();
+    await ref.read(authProvider.notifier).loginWithGoogle();
   }
 
   /// Converts raw exception/error strings into human-readable sentences.
@@ -91,7 +91,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     // Watch auth state — error and loading come from here, not local state
-    final authState = ref.watch(authProvider).state;
+    final authState = ref.watch(authProvider);
     final isLoading = authState.isLoading;
     final errorMsg =
         authState.error != null ? _friendlyError(authState.error!) : null;
@@ -150,7 +150,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         controller: _emailCtrl,
                         keyboardType: TextInputType.emailAddress,
                         textInputAction: TextInputAction.next,
-                        onChanged: (_) => ref.read(authProvider).clearError(),
+                        onChanged: (_) => ref.read(authProvider.notifier).clearError(),
                         decoration: const InputDecoration(
                           labelText: 'Email or Phone Number',
                           prefixIcon: Icon(Icons.person_outline),
@@ -177,7 +177,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         obscureText: _obscurePass,
                         textInputAction: TextInputAction.done,
                         onFieldSubmitted: (_) => _login(),
-                        onChanged: (_) => ref.read(authProvider).clearError(),
+                        onChanged: (_) => ref.read(authProvider.notifier).clearError(),
                         decoration: InputDecoration(
                           labelText: 'Password',
                           prefixIcon: const Icon(Icons.lock_outline),
@@ -273,7 +273,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                       ),
                                       GestureDetector(
                                         onTap: () => ref
-                                            .read(authProvider)
+                                            .read(authProvider.notifier)
                                             .clearError(),
                                         child: const Icon(Icons.close,
                                             size: 16, color: AppColors.error),

@@ -62,7 +62,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
   Future<void> _confirmPurchase() async {
     setState(() => _isLoading = true);
     try {
-      final userId = ref.read(authProvider).state.user!.id;
+      final userId = ref.read(authProvider).user!.id;
       final purchase = await ref
           .read(purchaseServiceProvider)
           .createPurchase(widget.package, userId, quantity: widget.quantity);

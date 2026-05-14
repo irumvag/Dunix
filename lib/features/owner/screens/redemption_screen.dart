@@ -53,7 +53,7 @@ class _RedemptionScreenState extends ConsumerState<RedemptionScreen>
     });
 
     try {
-      final ownerId = ref.read(authProvider).state.user!.id;
+      final ownerId = ref.read(authProvider).user!.id;
       final rSnap = await FirebaseFirestore.instance
           .collection('restaurants')
           .where('ownerId', isEqualTo: ownerId)

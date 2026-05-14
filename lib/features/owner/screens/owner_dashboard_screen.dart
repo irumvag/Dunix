@@ -34,11 +34,17 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final user = ref.watch(authProvider).state.user;
+    final user = ref.watch(authProvider).user;
     // Use the shared provider — no local field or manual load needed.
     final restaurant = ref.watch(ownerRestaurantProvider).value;
     final analyticsAsync = ref.watch(ownerAnalyticsProvider);
     final dateFmt = DateFormat('MMM d');
+    final pendingCount = ref.watch(recentTransactionsProvider).maybeWhen(
+      data: (list) => list
+          .where((t) => t.status == PurchaseStatus.pendingPayment)
+          .length,
+      orElse: () => 0,
+    );
 
     // ── Listen for new purchases (real-time) → fire local notification ────────
     ref.listen<AsyncValue<List<PurchaseModel>>>(
@@ -67,7 +73,7 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
       child: Scaffold(
         appBar: AppBar(
           title: Text('Welcome, ${user?.name.split(' ').first ?? 'Owner'}'),
-          automaticallyImplyLeading: false,
+          automaticallyImplyLeading: context.canPop(),
           actions: [
             IconButton(
               icon: const Icon(Icons.person_outline, color: Colors.white),
@@ -76,7 +82,7 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
             ),
             IconButton(
               icon: const Icon(Icons.logout, color: Colors.white),
-              onPressed: () => ref.read(authProvider).logout(),
+              onPressed: () => ref.read(authProvider.notifier).logout(),
             ),
           ],
         ),
@@ -271,12 +277,16 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
                       indicatorColor: AppColors.primary,
                       indicatorSize: TabBarIndicatorSize.tab,
                       dividerColor: theme.dividerColor,
-                      tabs: const [
+                      tabs: [
                         Tab(
-                          icon: Icon(Icons.payments_outlined, size: 18),
+                          icon: Badge(
+                            isLabelVisible: pendingCount > 0,
+                            label: Text('$pendingCount'),
+                            child: const Icon(Icons.payments_outlined, size: 18),
+                          ),
                           text: 'Payments',
                         ),
-                        Tab(
+                        const Tab(
                           icon: Icon(Icons.verified_outlined, size: 18),
                           text: 'Redeemed',
                         ),

@@ -4,9 +4,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 const _kThemeKey = 'theme_mode';
 
-class ThemeModeNotifier extends StateNotifier<ThemeMode> {
-  ThemeModeNotifier() : super(ThemeMode.system) {
-    _load();
+class ThemeModeNotifier extends Notifier<ThemeMode> {
+  @override
+  ThemeMode build() {
+    Future(() => _load());
+    return ThemeMode.system;
   }
 
   Future<void> _load() async {
@@ -47,6 +49,4 @@ class ThemeModeNotifier extends StateNotifier<ThemeMode> {
 }
 
 final themeModeProvider =
-    StateNotifierProvider<ThemeModeNotifier, ThemeMode>(
-  (ref) => ThemeModeNotifier(),
-);
+    NotifierProvider<ThemeModeNotifier, ThemeMode>(ThemeModeNotifier.new);

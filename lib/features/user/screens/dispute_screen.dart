@@ -57,7 +57,7 @@ class _DisputeScreenState extends ConsumerState<DisputeScreen> {
 
     setState(() => _submitting = true);
     try {
-      final user = ref.read(authProvider).state.user!;
+      final user = ref.read(authProvider).user!;
       final p = widget.purchase;
 
       final String? proofUrl = _proofImage?.path;

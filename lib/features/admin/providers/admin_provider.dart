@@ -11,12 +11,14 @@ final adminServiceProvider = Provider<AdminService>(
 );
 
 // ── User management ────────────────────────────────────────────────────────────
-class AdminUserNotifier extends StateNotifier<AsyncValue<List<UserModel>>> {
-  AdminUserNotifier(this._service) : super(const AsyncLoading()) {
-    load();
+class AdminUserNotifier extends Notifier<AsyncValue<List<UserModel>>> {
+  @override
+  AsyncValue<List<UserModel>> build() {
+    Future(() => load());
+    return const AsyncLoading();
   }
 
-  final AdminService _service;
+  AdminService get _service => ref.read(adminServiceProvider);
 
   Future<void> load() async {
     state = const AsyncLoading();
@@ -94,18 +96,19 @@ class AdminUserNotifier extends StateNotifier<AsyncValue<List<UserModel>>> {
 }
 
 final adminUserProvider =
-    StateNotifierProvider<AdminUserNotifier, AsyncValue<List<UserModel>>>(
-  (ref) => AdminUserNotifier(ref.read(adminServiceProvider)),
+    NotifierProvider<AdminUserNotifier, AsyncValue<List<UserModel>>>(
+  AdminUserNotifier.new,
 );
 
 // ── Analytics ──────────────────────────────────────────────────────────────────
-class AdminAnalyticsNotifier
-    extends StateNotifier<AsyncValue<AdminAnalytics>> {
-  AdminAnalyticsNotifier(this._service) : super(const AsyncLoading()) {
-    load();
+class AdminAnalyticsNotifier extends Notifier<AsyncValue<AdminAnalytics>> {
+  @override
+  AsyncValue<AdminAnalytics> build() {
+    Future(() => load());
+    return const AsyncLoading();
   }
 
-  final AdminService _service;
+  AdminService get _service => ref.read(adminServiceProvider);
 
   Future<void> load() async {
     state = const AsyncLoading();
@@ -119,8 +122,8 @@ class AdminAnalyticsNotifier
 }
 
 final adminAnalyticsProvider =
-    StateNotifierProvider<AdminAnalyticsNotifier, AsyncValue<AdminAnalytics>>(
-  (ref) => AdminAnalyticsNotifier(ref.read(adminServiceProvider)),
+    NotifierProvider<AdminAnalyticsNotifier, AsyncValue<AdminAnalytics>>(
+  AdminAnalyticsNotifier.new,
 );
 
 // ── Redemptions ───────────────────────────────────────────────────────────────
@@ -135,18 +138,15 @@ final _disputeAdminServiceProvider = Provider<DisputeService>(
   (_) => buildDisputeService(),
 );
 
-final adminDisputesProvider =
-    StateNotifierProvider<AdminDisputesNotifier, AsyncValue<List<DisputeModel>>>(
-  (ref) => AdminDisputesNotifier(ref.read(_disputeAdminServiceProvider)),
-);
-
 class AdminDisputesNotifier
-    extends StateNotifier<AsyncValue<List<DisputeModel>>> {
-  AdminDisputesNotifier(this._service) : super(const AsyncLoading()) {
-    load();
+    extends Notifier<AsyncValue<List<DisputeModel>>> {
+  @override
+  AsyncValue<List<DisputeModel>> build() {
+    Future(() => load());
+    return const AsyncLoading();
   }
 
-  final DisputeService _service;
+  DisputeService get _service => ref.read(_disputeAdminServiceProvider);
 
   Future<void> load() async {
     state = const AsyncLoading();
@@ -181,3 +181,8 @@ class AdminDisputesNotifier
     await resolveDispute(disputeId, DisputeStatus.ownerFlagged, null);
   }
 }
+
+final adminDisputesProvider =
+    NotifierProvider<AdminDisputesNotifier, AsyncValue<List<DisputeModel>>>(
+  AdminDisputesNotifier.new,
+);

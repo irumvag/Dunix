@@ -137,15 +137,13 @@ class _AdminShell extends StatelessWidget {
 // ── Router provider ───────────────────────────────────────────────────────────
 final appRouterProvider = Provider<GoRouter>((ref) {
   // Use ref.read — NOT ref.watch — so the GoRouter is only ever created once.
-  // If we watched, every notifyListeners() call (including clearError on each
-  // keystroke) would rebuild this provider and reset navigation to the splash.
-  // The GoRouter already uses refreshListenable: auth to re-run redirects.
-  final auth = ref.read(authProvider);
+  // The notifier implements Listenable so GoRouter re-runs redirects on auth changes.
+  final authNotifier = ref.read(authProvider.notifier);
 
   return GoRouter(
     initialLocation: AppRoutes.splash,
-    refreshListenable: auth,
-    redirect: (context, state) => RouteGuards.redirect(auth.state, state),
+    refreshListenable: authNotifier,
+    redirect: (context, state) => RouteGuards.redirect(ref.read(authProvider), state),
     routes: [
       // ── Splash
       GoRoute(path: AppRoutes.splash, builder: (_, _) => const SplashScreen()),

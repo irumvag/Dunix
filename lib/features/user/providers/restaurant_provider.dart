@@ -16,12 +16,14 @@ final packageServiceProvider = Provider<PackageService>(
 
 // ── Restaurant list ────────────────────────────────────────────────────────────
 class RestaurantNotifier
-    extends StateNotifier<AsyncValue<List<RestaurantModel>>> {
-  RestaurantNotifier(this._service) : super(const AsyncLoading()) {
-    load();
+    extends Notifier<AsyncValue<List<RestaurantModel>>> {
+  @override
+  AsyncValue<List<RestaurantModel>> build() {
+    Future(() => load());
+    return const AsyncLoading();
   }
 
-  final RestaurantService _service;
+  RestaurantService get _service => ref.read(restaurantServiceProvider);
 
   Future<void> load() async {
     state = const AsyncLoading();
@@ -35,18 +37,20 @@ class RestaurantNotifier
 }
 
 final restaurantProvider =
-    StateNotifierProvider<RestaurantNotifier, AsyncValue<List<RestaurantModel>>>(
-  (ref) => RestaurantNotifier(ref.read(restaurantServiceProvider)),
+    NotifierProvider<RestaurantNotifier, AsyncValue<List<RestaurantModel>>>(
+  RestaurantNotifier.new,
 );
 
 // ── Active packages list ────────────────────────────────────────────────────────
 class PackageNotifier
-    extends StateNotifier<AsyncValue<List<MealPackageModel>>> {
-  PackageNotifier(this._service) : super(const AsyncLoading()) {
-    load();
+    extends Notifier<AsyncValue<List<MealPackageModel>>> {
+  @override
+  AsyncValue<List<MealPackageModel>> build() {
+    Future(() => load());
+    return const AsyncLoading();
   }
 
-  final PackageService _service;
+  PackageService get _service => ref.read(packageServiceProvider);
 
   Future<void> load() async {
     state = const AsyncLoading();
@@ -60,8 +64,8 @@ class PackageNotifier
 }
 
 final activePackagesProvider =
-    StateNotifierProvider<PackageNotifier, AsyncValue<List<MealPackageModel>>>(
-  (ref) => PackageNotifier(ref.read(packageServiceProvider)),
+    NotifierProvider<PackageNotifier, AsyncValue<List<MealPackageModel>>>(
+  PackageNotifier.new,
 );
 
 // ── Owner's own restaurant (shared between profile screen and dashboard) ────────
@@ -69,23 +73,25 @@ final activePackagesProvider =
 /// Both ProfileScreen and OwnerDashboardScreen watch this provider so that
 /// saving payment details in the profile immediately updates the dashboard.
 class OwnerRestaurantNotifier
-    extends StateNotifier<AsyncValue<RestaurantModel?>> {
-  OwnerRestaurantNotifier(this._service, this._ownerId)
-      : super(const AsyncLoading()) {
-    load();
+    extends Notifier<AsyncValue<RestaurantModel?>> {
+  @override
+  AsyncValue<RestaurantModel?> build() {
+    ref.watch(authProvider); // rebuild when auth changes
+    Future(() => load());
+    return const AsyncLoading();
   }
 
-  final RestaurantService _service;
-  final String _ownerId;
+  RestaurantService get _service => ref.read(restaurantServiceProvider);
 
   Future<void> load() async {
-    if (_ownerId.isEmpty) {
+    final ownerId = ref.read(authProvider).user?.id ?? '';
+    if (ownerId.isEmpty) {
       state = const AsyncData(null);
       return;
     }
     state = const AsyncLoading();
     try {
-      final data = await _service.getRestaurantByOwnerId(_ownerId);
+      final data = await _service.getRestaurantByOwnerId(ownerId);
       state = AsyncData(data);
     } catch (e, st) {
       state = AsyncError(e, st);
@@ -99,8 +105,7 @@ class OwnerRestaurantNotifier
   }
 }
 
-final ownerRestaurantProvider = StateNotifierProvider<OwnerRestaurantNotifier,
-    AsyncValue<RestaurantModel?>>((ref) {
-  final ownerId = ref.watch(authProvider).state.user?.id ?? '';
-  return OwnerRestaurantNotifier(ref.read(restaurantServiceProvider), ownerId);
-});
+final ownerRestaurantProvider =
+    NotifierProvider<OwnerRestaurantNotifier, AsyncValue<RestaurantModel?>>(
+  OwnerRestaurantNotifier.new,
+);

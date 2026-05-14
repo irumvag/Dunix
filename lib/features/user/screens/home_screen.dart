@@ -52,7 +52,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final user = ref.watch(authProvider).state.user;
+    final user = ref.watch(authProvider).user;
     final restaurantsAsync = ref.watch(restaurantProvider);
 
     return Scaffold(
@@ -152,7 +152,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               IconButton(
                 icon: const Icon(Icons.logout, color: Colors.white),
                 tooltip: 'Sign Out',
-                onPressed: () async => ref.read(authProvider).logout(),
+                onPressed: () async => ref.read(authProvider.notifier).logout(),
               ),
             ],
           ),

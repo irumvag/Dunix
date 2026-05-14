@@ -25,8 +25,13 @@ class AdminPanelScreen extends ConsumerWidget {
         automaticallyImplyLeading: false,
         actions: [
           IconButton(
+            icon: const Icon(Icons.person_outline, color: Colors.white),
+            tooltip: 'My Profile',
+            onPressed: () => context.push(AppRoutes.profile),
+          ),
+          IconButton(
             icon: const Icon(Icons.logout, color: Colors.white),
-            onPressed: () => ref.read(authProvider).logout(),
+            onPressed: () => ref.read(authProvider.notifier).logout(),
           ),
         ],
       ),
@@ -216,19 +221,21 @@ class AdminPanelScreen extends ConsumerWidget {
       builder: (_) => StatefulBuilder(
         builder: (ctx, setState) => AlertDialog(
           title: Text('Change Role — ${user.name}'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: UserRole.values
-                .map(
-                  (r) => RadioListTile<UserRole>(
-                    title: Text(r.name.toUpperCase()),
-                    value: r,
-                    groupValue: selected,
-                    onChanged: (v) => setState(() => selected = v!),
-                    activeColor: AppColors.primary,
-                  ),
-                )
-                .toList(),
+          content: RadioGroup<UserRole>(
+            groupValue: selected,
+            onChanged: (v) => setState(() => selected = v!),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: UserRole.values
+                  .map(
+                    (r) => RadioListTile<UserRole>(
+                      title: Text(r.name.toUpperCase()),
+                      value: r,
+                      activeColor: AppColors.primary,
+                    ),
+                  )
+                  .toList(),
+            ),
           ),
           actions: [
             TextButton(
@@ -1041,7 +1048,7 @@ class _DisputesSectionHeader extends ConsumerWidget {
         (list) => list.where((d) => d.isPending).length);
     return _SectionHeader(
       title: 'Payment Disputes',
-      count: pending.valueOrNull,
+      count: pending.asData?.value,
       color: AppColors.error,
     );
   }

@@ -56,7 +56,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
     await Future.delayed(const Duration(milliseconds: 2200));
     if (!mounted || _navigated) return;
 
-    final authState = ref.read(authProvider).state;
+    final authState = ref.read(authProvider);
 
     // Wait a bit more if auth is still loading
     if (authState.isLoading) {
@@ -70,7 +70,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
 
     if (!mounted) return;
 
-    final currentAuth = ref.read(authProvider).state;
+    final currentAuth = ref.read(authProvider);
     if (currentAuth.isAuthenticated && currentAuth.user != null) {
       // Navigate to the role-specific home, not always /home
       context.go(_roleHome(currentAuth.user!.role));
@@ -81,7 +81,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
 
   @override
   Widget build(BuildContext context) {
-    final authState = ref.watch(authProvider).state;
+    final authState = ref.watch(authProvider);
     final size = MediaQuery.sizeOf(context);
 
     // As soon as auth resolves (not loading), navigate

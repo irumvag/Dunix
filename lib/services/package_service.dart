@@ -1,6 +1,4 @@
 import '../models/meal_package_model.dart';
-import '../core/network/dio_client.dart';
-import '../core/constants/api_endpoints.dart';
 import 'firebase_package_service.dart';
 
 abstract class PackageService {
@@ -12,52 +10,5 @@ abstract class PackageService {
   Future<void> toggleActive(String packageId, bool isActive);
 }
 
-// ── Real API ──────────────────────────────────────────────────────────────────
-class ApiPackageService implements PackageService {
-  final DioClient _dio;
-  ApiPackageService(this._dio);
-
-  @override
-  Future<List<MealPackageModel>> getActivePackages() async {
-    final res = await _dio.client.get(ApiEndpoints.packages);
-    return (res.data['data'] as List)
-        .map((j) => MealPackageModel.fromJson(j as Map<String, dynamic>))
-        .toList();
-  }
-
-  @override
-  Future<List<MealPackageModel>> getOwnerPackages(String ownerId) async {
-    final res = await _dio.client.get(ApiEndpoints.ownerPackages);
-    return (res.data['data'] as List)
-        .map((j) => MealPackageModel.fromJson(j as Map<String, dynamic>))
-        .toList();
-  }
-
-  @override
-  Future<MealPackageModel> createPackage(MealPackageModel pkg) async {
-    final res = await _dio.client
-        .post(ApiEndpoints.ownerPackages, data: pkg.toJson());
-    return MealPackageModel.fromJson(res.data['data'] as Map<String, dynamic>);
-  }
-
-  @override
-  Future<MealPackageModel> updatePackage(MealPackageModel pkg) async {
-    final res = await _dio.client
-        .put(ApiEndpoints.ownerPackageById(pkg.id), data: pkg.toJson());
-    return MealPackageModel.fromJson(res.data['data'] as Map<String, dynamic>);
-  }
-
-  @override
-  Future<void> deletePackage(String packageId) async {
-    await _dio.client.delete(ApiEndpoints.ownerPackageById(packageId));
-  }
-
-  @override
-  Future<void> toggleActive(String packageId, bool isActive) async {
-    await _dio.client.patch(ApiEndpoints.ownerPackageById(packageId),
-        data: {'isActive': isActive});
-  }
-}
-
 // ── Factory ───────────────────────────────────────────────────────────────────
-PackageService buildPackageService([DioClient? dio]) => FirebasePackageService();
+PackageService buildPackageService() => FirebasePackageService();
