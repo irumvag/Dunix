@@ -236,9 +236,16 @@ class _PackageFormScreenState extends ConsumerState<PackageFormScreen> {
       }
     } catch (e) {
       if (mounted) {
+        String msg = e.toString();
+        if (msg.startsWith('Exception: ')) msg = msg.substring(11);
+        if (msg.contains('permission-denied') || msg.contains('PERMISSION_DENIED')) {
+          msg = 'You don\'t have permission to save this package.';
+        } else if (msg.contains('network') || msg.contains('unavailable')) {
+          msg = 'Network error. Check your connection and try again.';
+        }
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(e.toString()),
+            content: Text(msg),
             backgroundColor: AppColors.error,
             behavior: SnackBarBehavior.floating,
           ),

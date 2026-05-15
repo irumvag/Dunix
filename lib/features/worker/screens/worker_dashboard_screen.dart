@@ -5,8 +5,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:go_router/go_router.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../../core/constants/app_colors.dart';
+import '../../../core/router/app_router.dart';
 import '../../../core/widgets/primary_button.dart';
 import '../../../core/errors/app_exception.dart';
 import '../../../core/services/fcm_service.dart';
@@ -90,12 +92,38 @@ class _WorkerDashboardScreenState extends ConsumerState<WorkerDashboardScreen>
       unawaited(_checkAnim.forward(from: 0));
       unawaited(HapticFeedback.heavyImpact());
     } catch (e) {
+      final msg = _friendlyError(e);
+      final isPermissionDenied = e.toString().contains('permission-denied') ||
+          e.toString().contains('PERMISSION_DENIED');
+      if (isPermissionDenied && mounted) {
+        context.go(AppRoutes.error, extra: {
+          'title': 'Access Denied',
+          'message': msg,
+        });
+        return;
+      }
       setState(() {
         _state = _RedemptionState.error;
-        _resultMessage = e.toString();
+        _resultMessage = msg;
       });
       unawaited(HapticFeedback.vibrate());
     }
+  }
+
+  String _friendlyError(Object e) {
+    final raw = e.toString();
+    if (raw.contains('permission-denied') || raw.contains('PERMISSION_DENIED')) {
+      return 'Permission denied. Ask your employer to verify your account setup.';
+    }
+    if (raw.contains('not-found') || raw.contains('NOT_FOUND')) {
+      return 'No purchase found for that code.';
+    }
+    if (raw.contains('unavailable') || raw.contains('network')) {
+      return 'Network error. Check your connection and try again.';
+    }
+    // Strip "Exception:" prefix from AppException messages
+    if (raw.startsWith('Exception: ')) return raw.substring(11);
+    return raw;
   }
 
   void _reset() {
@@ -124,7 +152,18 @@ class _WorkerDashboardScreenState extends ConsumerState<WorkerDashboardScreen>
         automaticallyImplyLeading: false,
         actions: [
           IconButton(
+            icon: const Icon(Icons.storefront_outlined, color: Colors.white),
+            tooltip: 'Browse as Customer',
+            onPressed: () => context.push(AppRoutes.home),
+          ),
+          IconButton(
+            icon: const Icon(Icons.person_outline, color: Colors.white),
+            tooltip: 'Profile',
+            onPressed: () => context.push(AppRoutes.profile),
+          ),
+          IconButton(
             icon: const Icon(Icons.logout, color: Colors.white),
+            tooltip: 'Sign Out',
             onPressed: () => ref.read(authProvider.notifier).logout(),
           ),
         ],

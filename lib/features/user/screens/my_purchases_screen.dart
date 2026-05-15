@@ -12,6 +12,18 @@ import '../../../core/services/fcm_service.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../widgets/export_button.dart';
 
+String _friendlyErr(Object e) {
+  String msg = e.toString();
+  if (msg.startsWith('Exception: ')) msg = msg.substring(11);
+  if (msg.contains('permission-denied') || msg.contains('PERMISSION_DENIED')) {
+    return 'You don\'t have permission to view purchases.';
+  }
+  if (msg.contains('network') || msg.contains('unavailable')) {
+    return 'Network error. Check your connection and try again.';
+  }
+  return msg;
+}
+
 class MyPurchasesScreen extends ConsumerStatefulWidget {
   const MyPurchasesScreen({super.key});
 
@@ -180,7 +192,14 @@ class _MyPurchasesScreenState extends ConsumerState<MyPurchasesScreen>
               const Icon(Icons.error_outline,
                   size: 48, color: AppColors.error),
               const SizedBox(height: 12),
-              Text(e.toString()),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 32),
+                child: Text(
+                  _friendlyErr(e),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: AppColors.textMuted),
+                ),
+              ),
               const SizedBox(height: 16),
               ElevatedButton(
                 onPressed: () =>

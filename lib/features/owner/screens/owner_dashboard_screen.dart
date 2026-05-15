@@ -862,7 +862,7 @@ void _showTransactionDetail(BuildContext context, PurchaseModel t) {
 
   showDialog(
     context: context,
-    builder: (_) => AlertDialog(
+    builder: (dialogCtx) => AlertDialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       title: Row(
         children: [
@@ -935,21 +935,21 @@ void _showTransactionDetail(BuildContext context, PurchaseModel t) {
               valueColor: AppColors.info,
             ),
           ],
-          if (t.redemptionCodes.isNotEmpty) ...[
+          if (t.quantity > 1) ...[
             const Divider(height: 16),
             _DetailRow(
-              icon: Icons.pin_outlined,
-              label: t.quantity > 1
-                  ? 'Codes (${t.redeemedCount}/${t.quantity} used)'
-                  : 'Code',
-              value: t.redemptionCodes.join(' · '),
+              icon: Icons.restaurant_menu_outlined,
+              label: 'Meals',
+              value: '${t.redeemedCount} of ${t.quantity} redeemed',
             ),
           ],
+          // Code values are intentionally hidden from the owner — only the
+          // customer sees them. The owner validates a code via the scanner.
         ],
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.of(context).pop(),
+          onPressed: () => Navigator.pop(dialogCtx),
           child: const Text('Close'),
         ),
       ],
@@ -1152,7 +1152,6 @@ class _WorkersCard extends ConsumerWidget {
         ],
       ),
     );
-    emailCtrl.dispose();
   }
 }
 

@@ -19,6 +19,18 @@ class _WorkersManagementScreenState
     extends ConsumerState<WorkersManagementScreen> {
   bool _busy = false;
 
+  String _workerFriendlyErr(Object e) {
+    String msg = e.toString();
+    if (msg.startsWith('Exception: ')) msg = msg.substring(11);
+    if (msg.contains('permission-denied') || msg.contains('PERMISSION_DENIED')) {
+      return 'You don\'t have permission to manage workers.';
+    }
+    if (msg.contains('network') || msg.contains('unavailable')) {
+      return 'Network error. Check your connection and try again.';
+    }
+    return msg;
+  }
+
   Future<void> _showAddWorkerSheet() async {
     final restaurant = ref.read(ownerRestaurantProvider).value;
     if (restaurant == null) {
@@ -120,7 +132,7 @@ class _WorkersManagementScreenState
       ref.invalidate(workerListProvider);
       _snack('${user.name} added as worker.');
     } catch (e) {
-      _snack('Failed: $e', isError: true);
+      _snack(_workerFriendlyErr(e), isError: true);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -156,7 +168,7 @@ class _WorkersManagementScreenState
       ref.invalidate(workerListProvider);
       _snack('${worker.name} removed.');
     } catch (e) {
-      _snack('Failed: $e', isError: true);
+      _snack(_workerFriendlyErr(e), isError: true);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -201,7 +213,7 @@ class _WorkersManagementScreenState
           : null,
       body: restaurantAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => Center(child: Text('Error: $e')),
+        error: (e, _) => Center(child: Text(_workerFriendlyErr(e), style: const TextStyle(color: AppColors.textMuted))),
         data: (restaurant) {
           if (restaurant == null) {
             return Padding(
@@ -234,7 +246,7 @@ class _WorkersManagementScreenState
               error: (e, _) => ListView(
                 children: [
                   const SizedBox(height: 80),
-                  Center(child: Text('Error: $e')),
+                  Center(child: Text(_workerFriendlyErr(e), style: const TextStyle(color: AppColors.textMuted))),
                 ],
               ),
               data: (workers) {

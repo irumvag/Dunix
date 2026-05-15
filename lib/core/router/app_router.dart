@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../features/auth/providers/auth_provider.dart';
+import '../../models/user_model.dart';
+import '../constants/app_colors.dart';
 import '../../features/auth/screens/login_screen.dart';
 import '../../features/auth/screens/register_screen.dart';
 import '../../features/auth/screens/forgot_password_screen.dart';
@@ -24,6 +26,7 @@ import '../../features/owner/screens/restaurant_form_screen.dart';
 import '../../features/owner/screens/workers_management_screen.dart';
 import '../../features/owner/screens/transactions_screen.dart';
 import '../../features/worker/screens/worker_dashboard_screen.dart';
+import '../../features/error/error_screen.dart';
 import '../../models/meal_package_model.dart';
 import '../../models/purchase_model.dart' show PurchaseModel;
 import '../../models/restaurant_model.dart';
@@ -53,6 +56,7 @@ class AppRoutes {
   static const ownerWorkers = '/owner/workers';
   static const ownerTransactions = '/owner/transactions';
   static const workerDashboard = '/worker/dashboard';
+  static const error = '/error';
 
   // Helper builders
   static String packageDetailPath(String id) => '/package/$id';
@@ -62,20 +66,53 @@ class AppRoutes {
 }
 
 // ── Shell scaffolds ───────────────────────────────────────────────────────────
-class _OwnerShell extends StatelessWidget {
+class _OwnerShell extends ConsumerWidget {
   final Widget child;
   final GoRouterState state;
   const _OwnerShell({required this.child, required this.state});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final location = state.matchedLocation;
+    final isAdmin = ref.watch(authProvider).user?.role == UserRole.admin;
     int index = 0;
     if (location.contains('/packages')) index = 1;
     if (location.contains('/redeem')) index = 2;
 
     return Scaffold(
-      body: child,
+      body: Column(
+        children: [
+          if (isAdmin)
+            Material(
+              color: AppColors.info,
+              child: InkWell(
+                onTap: () => context.go(AppRoutes.adminPanel),
+                child: SafeArea(
+                  bottom: false,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 16, vertical: 10),
+                    child: Row(
+                      children: const [
+                        Icon(Icons.arrow_back, size: 16, color: Colors.white),
+                        SizedBox(width: 8),
+                        Text(
+                          'Back to Admin Panel',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w600,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          Expanded(child: child),
+        ],
+      ),
       bottomNavigationBar: BottomNavigationBar(
         currentIndex: index,
         onTap: (i) {
@@ -154,15 +191,23 @@ class _WorkerShell extends StatelessWidget {
 }
 
 // ── Router provider ───────────────────────────────────────────────────────────
+final _rootNavigatorKey = GlobalKey<NavigatorState>();
+
 final appRouterProvider = Provider<GoRouter>((ref) {
   // Use ref.read — NOT ref.watch — so the GoRouter is only ever created once.
   // The notifier implements Listenable so GoRouter re-runs redirects on auth changes.
   final authNotifier = ref.read(authProvider.notifier);
 
   return GoRouter(
+    navigatorKey: _rootNavigatorKey,
     initialLocation: AppRoutes.splash,
     refreshListenable: authNotifier,
     redirect: (context, state) => RouteGuards.redirect(ref.read(authProvider), state),
+    errorBuilder: (context, state) => AppErrorScreen(
+      title: 'Page Not Found',
+      message: state.error?.message ??
+          'The page you are looking for does not exist.',
+    ),
     routes: [
       // ── Splash
       GoRoute(path: AppRoutes.splash, builder: (_, _) => const SplashScreen()),
@@ -179,8 +224,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
 
       // ── User routes
-      GoRoute(path: AppRoutes.home, builder: (_, _) => const HomeScreen()),
       GoRoute(
+        parentNavigatorKey: _rootNavigatorKey,
+        path: AppRoutes.home,
+        builder: (_, _) => const HomeScreen(),
+      ),
+      GoRoute(
+        parentNavigatorKey: _rootNavigatorKey,
         path: AppRoutes.packageDetail,
         builder: (_, s) {
           final pkg = s.extra as MealPackageModel?;
@@ -191,6 +241,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         },
       ),
       GoRoute(
+        parentNavigatorKey: _rootNavigatorKey,
         path: AppRoutes.restaurantDetail,
         builder: (_, s) {
           final r = s.extra as RestaurantModel?;
@@ -201,6 +252,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         },
       ),
       GoRoute(
+        parentNavigatorKey: _rootNavigatorKey,
         path: AppRoutes.checkout,
         builder: (_, s) {
           final extra = s.extra;
@@ -216,14 +268,17 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         },
       ),
       GoRoute(
+        parentNavigatorKey: _rootNavigatorKey,
         path: AppRoutes.myPurchases,
         builder: (_, _) => const MyPurchasesScreen(),
       ),
       GoRoute(
+        parentNavigatorKey: _rootNavigatorKey,
         path: AppRoutes.profile,
         builder: (_, _) => const ProfileScreen(),
       ),
       GoRoute(
+        parentNavigatorKey: _rootNavigatorKey,
         path: AppRoutes.dispute,
         builder: (_, s) {
           final purchase = s.extra as PurchaseModel;
@@ -306,6 +361,21 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             builder: (_, _) => const AdminAnalyticsScreen(),
           ),
         ],
+      ),
+
+      // ── Error / permission-denied page
+      GoRoute(
+        path: AppRoutes.error,
+        builder: (_, state) {
+          final extra = state.extra;
+          String? title;
+          String? message;
+          if (extra is Map) {
+            title = extra['title'] as String?;
+            message = extra['message'] as String?;
+          }
+          return AppErrorScreen(title: title, message: message);
+        },
       ),
     ],
   );

@@ -6,6 +6,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../auth/providers/auth_provider.dart';
+import '../providers/owner_provider.dart';
 import '../../../models/user_model.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/widgets/primary_button.dart';
@@ -85,15 +86,30 @@ class _RedemptionScreenState extends ConsumerState<RedemptionScreen>
         _resultMessage =
             'Redeemed for ${result.purchase.restaurantName}$mealProgress';
       });
+      // Refresh dashboard analytics and transaction history
+      ref.invalidate(ownerAnalyticsProvider);
+      ref.invalidate(recentTransactionsProvider);
       unawaited(_checkAnim.forward(from: 0));
       unawaited(HapticFeedback.heavyImpact());
     } catch (e) {
       setState(() {
         _state = _RedemptionState.error;
-        _resultMessage = e.toString();
+        _resultMessage = _friendlyError(e);
       });
       unawaited(HapticFeedback.vibrate());
     }
+  }
+
+  String _friendlyError(Object e) {
+    final raw = e.toString();
+    if (raw.contains('permission-denied') || raw.contains('PERMISSION_DENIED')) {
+      return 'Permission denied. Ensure your account has the correct role.';
+    }
+    if (raw.contains('unavailable') || raw.contains('network')) {
+      return 'Network error. Check your connection and try again.';
+    }
+    if (raw.startsWith('Exception: ')) return raw.substring(11);
+    return raw;
   }
 
   void _reset() {
@@ -183,7 +199,7 @@ class _RedemptionScreenState extends ConsumerState<RedemptionScreen>
 
   // ── Manual entry ─────────────────────────────────────────────────────────────
   Widget _buildEntry(ThemeData theme) {
-    return Padding(
+    return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
       child: Column(
         children: [
@@ -252,7 +268,7 @@ class _RedemptionScreenState extends ConsumerState<RedemptionScreen>
           else if (_state == _RedemptionState.error)
             _buildError(),
 
-          const Spacer(),
+          const SizedBox(height: 32),
 
           // Scan QR button
           OutlinedButton.icon(
@@ -289,10 +305,10 @@ class _RedemptionScreenState extends ConsumerState<RedemptionScreen>
             const SizedBox(height: 12),
             Text(
               'Redeemed Successfully!',
-              style: TextStyle(fontFamily: 'serif',
-                  fontSize: 20,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.success),
+              style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.success,
+                  ),
             ),
             const SizedBox(height: 4),
             Text(_resultPackage ?? '',

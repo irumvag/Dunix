@@ -121,6 +121,7 @@ class OwnerRestaurantNotifier
       state = AsyncData(r);
     } catch (e, s) {
       state = AsyncError(e, s);
+      rethrow; // Let the caller (form) see the real error and react.
     }
   }
 }

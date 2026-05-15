@@ -6,6 +6,18 @@ import '../providers/admin_provider.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../models/analytics_model.dart';
 
+String _analyticsFriendlyErr(Object e) {
+  String msg = e.toString();
+  if (msg.startsWith('Exception: ')) msg = msg.substring(11);
+  if (msg.contains('permission-denied') || msg.contains('PERMISSION_DENIED')) {
+    return 'Admin access required to view analytics.';
+  }
+  if (msg.contains('network') || msg.contains('unavailable')) {
+    return 'Network error. Check your connection and try again.';
+  }
+  return msg;
+}
+
 class AdminAnalyticsScreen extends ConsumerWidget {
   const AdminAnalyticsScreen({super.key});
 
@@ -21,7 +33,28 @@ class AdminAnalyticsScreen extends ConsumerWidget {
       ),
       body: analyticsAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => Center(child: Text(e.toString())),
+        error: (e, _) => Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.error_outline, size: 48, color: AppColors.error),
+              const SizedBox(height: 12),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 32),
+                child: Text(
+                  _analyticsFriendlyErr(e),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: AppColors.textMuted),
+                ),
+              ),
+              const SizedBox(height: 16),
+              ElevatedButton(
+                onPressed: () => ref.read(adminAnalyticsProvider.notifier).load(),
+                child: const Text('Retry'),
+              ),
+            ],
+          ),
+        ),
         data: (analytics) => RefreshIndicator(
           onRefresh: () => ref.read(adminAnalyticsProvider.notifier).load(),
           child: ListView(
@@ -113,7 +146,7 @@ class _StatGrid extends StatelessWidget {
         crossAxisCount: 2,
         mainAxisSpacing: 10,
         crossAxisSpacing: 10,
-        childAspectRatio: 1.7,
+        childAspectRatio: 1.6,
       ),
       itemCount: stats.length,
       itemBuilder: (_, i) {

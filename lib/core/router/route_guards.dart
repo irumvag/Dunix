@@ -36,9 +36,12 @@ class RouteGuards {
     // Admin can preview any area freely
     if (role == UserRole.admin) return null;
 
-    // Worker can only be on their dashboard (and shared screens like profile)
+    // Worker can be on their dashboard, shared screens, and customer-browse routes
     if (role == UserRole.worker) {
-      const workerAllowed = ['/worker', '/profile'];
+      const workerAllowed = [
+        '/worker', '/profile', '/home', '/restaurant', '/package',
+        '/my-purchases', '/checkout', '/dispute', '/error',
+      ];
       final allowed = workerAllowed.any((p) => location.startsWith(p));
       if (!allowed) return _roleHome(role);
       return null;

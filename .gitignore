@@ -49,6 +49,8 @@ verify.md
 .claude
 .agents
 skills-lock.json
+WIDGETS.md
+PRESENTATION.md
 
 # Firebase config — contains API keys, never commit these
 lib/firebase_options.dart

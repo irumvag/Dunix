@@ -252,7 +252,10 @@ class _PurchaseTileState extends ConsumerState<PurchaseTile> {
                 _DisputeButton(purchase: purchase),
                 const SizedBox(height: 10),
               ] else if (purchase.status == PurchaseStatus.active) ...[
-                if (purchase.canGenerateNextCode) ...[
+                if (purchase.activeCode != null) ...[
+                  // Customer has an unused code — show progress only.
+                  _CodesProgressRow(purchase: purchase),
+                ] else if (purchase.canGenerateNextCode) ...[
                   _GenerateCodeButton(
                     isLoading: _generatingCodes,
                     mealNumber: purchase.usedCodes.length + 1,
@@ -260,6 +263,8 @@ class _PurchaseTileState extends ConsumerState<PurchaseTile> {
                     isFirst: !purchase.hasGeneratedCodes,
                     onTap: _generatingCodes ? null : _generateCode,
                   ),
+                ] else if (purchase.cooldownSecondsRemaining > 0) ...[
+                  _CooldownCountdown(purchase: purchase),
                 ] else if (purchase.hasGeneratedCodes) ...[
                   _CodesProgressRow(purchase: purchase),
                 ],
@@ -347,7 +352,7 @@ class _CodesProgressRow extends StatelessWidget {
                   fontWeight: FontWeight.w600),
             ),
             const Spacer(),
-            Text('Tap card for all codes',
+            Text('Tap to view code',
                 style: const TextStyle(
                     fontSize: 11, color: AppColors.textMuted)),
           ],
@@ -786,23 +791,64 @@ class PurchaseDetailSheet extends StatelessWidget {
                 ),
               ),
             ] else if (p.hasGeneratedCodes) ...[
-              Text(
-                p.quantity > 1 ? 'Your Codes (${p.quantity} meals)' : 'Your Code',
-                style: theme.textTheme.labelMedium
-                    ?.copyWith(color: AppColors.textMuted),
-              ),
-              const SizedBox(height: 10),
-              ...p.redemptionCodes.asMap().entries.map((entry) {
-                final idx = entry.key;
-                final code = entry.value;
-                final used = p.isCodeUsed(code);
-                return _CodeCard(
-                  code: code,
-                  mealNumber: idx + 1,
-                  isUsed: used,
+              if (p.quantity > 1)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.restaurant_menu, size: 14,
+                          color: AppColors.textMuted),
+                      const SizedBox(width: 6),
+                      Text(
+                        '${p.redeemedCount} of ${p.quantity} meals redeemed',
+                        style: theme.textTheme.bodySmall
+                            ?.copyWith(color: AppColors.textMuted),
+                      ),
+                    ],
+                  ),
+                ),
+              if (p.activeCode != null) ...[
+                Text(
+                  p.quantity > 1
+                      ? 'Current Code — Meal ${p.redeemedCount + 1}'
+                      : 'Your Code',
+                  style: theme.textTheme.labelMedium
+                      ?.copyWith(color: AppColors.textMuted),
+                ),
+                const SizedBox(height: 10),
+                _CodeCard(
+                  code: p.activeCode!,
+                  mealNumber: p.redeemedCount + 1,
+                  isUsed: false,
                   context: context,
-                );
-              }),
+                ),
+              ] else ...[
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: AppColors.info.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                        color: AppColors.info.withValues(alpha: 0.3)),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.verified,
+                          color: AppColors.info, size: 20),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          p.isFullyRedeemed
+                              ? 'All ${p.quantity} meal${p.quantity > 1 ? 's' : ''} have been redeemed.'
+                              : 'No active code — go to Active tab to generate the next code.',
+                          style: theme.textTheme.bodySmall
+                              ?.copyWith(color: AppColors.textMuted),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ],
           ],
         ),
@@ -998,6 +1044,89 @@ class _InfoRow extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+// ── Cooldown countdown — ticks every second until the customer can generate
+// the next code on a multi-meal purchase.
+class _CooldownCountdown extends StatefulWidget {
+  final PurchaseModel purchase;
+  const _CooldownCountdown({required this.purchase});
+
+  @override
+  State<_CooldownCountdown> createState() => _CooldownCountdownState();
+}
+
+class _CooldownCountdownState extends State<_CooldownCountdown> {
+  Timer? _ticker;
+
+  @override
+  void initState() {
+    super.initState();
+    _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      setState(() {});
+      if (widget.purchase.cooldownSecondsRemaining == 0) _ticker?.cancel();
+    });
+  }
+
+  @override
+  void dispose() {
+    _ticker?.cancel();
+    super.dispose();
+  }
+
+  String _format(int totalSeconds) {
+    final m = (totalSeconds ~/ 60).toString().padLeft(2, '0');
+    final s = (totalSeconds % 60).toString().padLeft(2, '0');
+    return '$m:$s';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final secs = widget.purchase.cooldownSecondsRemaining;
+    final mealNumber = widget.purchase.usedCodes.length + 1;
+    final total = widget.purchase.quantity;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: AppColors.warning.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.warning.withValues(alpha: 0.3)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.hourglass_top_outlined,
+              size: 20, color: AppColors.warning),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  total > 1
+                      ? 'Next code (meal $mealNumber of $total) in'
+                      : 'Next code in',
+                  style: theme.textTheme.labelSmall
+                      ?.copyWith(color: AppColors.warning),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  _format(secs),
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.warning,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

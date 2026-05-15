@@ -14,6 +14,18 @@ import '../../../models/user_model.dart';
 import '../../../models/restaurant_model.dart';
 import '../../../models/dispute_model.dart';
 
+String _adminFriendlyErr(Object e) {
+  String msg = e.toString();
+  if (msg.startsWith('Exception: ')) msg = msg.substring(11);
+  if (msg.contains('permission-denied') || msg.contains('PERMISSION_DENIED')) {
+    return 'Admin access required. Please sign in with an admin account.';
+  }
+  if (msg.contains('network') || msg.contains('unavailable')) {
+    return 'Network error. Check your connection and try again.';
+  }
+  return msg;
+}
+
 class AdminPanelScreen extends ConsumerWidget {
   const AdminPanelScreen({super.key});
 
@@ -44,7 +56,28 @@ class AdminPanelScreen extends ConsumerWidget {
       ),
       body: usersAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => Center(child: Text(e.toString())),
+        error: (e, _) => Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.error_outline, size: 48, color: AppColors.error),
+              const SizedBox(height: 12),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 32),
+                child: Text(
+                  _adminFriendlyErr(e),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: AppColors.textMuted),
+                ),
+              ),
+              const SizedBox(height: 16),
+              ElevatedButton(
+                onPressed: () => ref.read(adminUserProvider.notifier).load(),
+                child: const Text('Retry'),
+              ),
+            ],
+          ),
+        ),
         data: (users) {
           final pending = users
               .where((u) => u.ownerStatus == OwnerStatus.pending)
@@ -191,16 +224,16 @@ class AdminPanelScreen extends ConsumerWidget {
   ) async {
     final ok = await showDialog<bool>(
       context: context,
-      builder: (_) => AlertDialog(
+      builder: (dialogCtx) => AlertDialog(
         title: const Text('Delete User'),
         content: Text('Delete ${user.name}? This cannot be undone.'),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => Navigator.pop(dialogCtx, false),
             child: const Text('Cancel'),
           ),
           TextButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => Navigator.pop(dialogCtx, true),
             style: TextButton.styleFrom(foregroundColor: AppColors.error),
             child: const Text('Delete'),
           ),
@@ -309,7 +342,7 @@ class AdminPanelScreen extends ConsumerWidget {
 
     await showDialog(
       context: context,
-      builder: (_) => AlertDialog(
+      builder: (dialogCtx) => AlertDialog(
         shape:
             RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Row(
@@ -371,7 +404,7 @@ class AdminPanelScreen extends ConsumerWidget {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.pop(dialogCtx),
             child: const Text('Cancel'),
           ),
           FilledButton.icon(
@@ -379,7 +412,7 @@ class AdminPanelScreen extends ConsumerWidget {
             label: const Text('Save'),
             onPressed: () async {
               if (!(formKey.currentState?.validate() ?? false)) return;
-              Navigator.pop(context);
+              Navigator.pop(dialogCtx);
               await ref.read(adminUserProvider.notifier).updateUserInfo(
                     user.id,
                     nameCtrl.text.trim(),
@@ -509,7 +542,7 @@ class _RestaurantsSectionState extends ConsumerState<_RestaurantsSection> {
     return restaurantsAsync.when(
       loading: () =>
           const SizedBox(height: 60, child: Center(child: CircularProgressIndicator())),
-      error: (e, _) => Text('Error: $e',
+      error: (e, _) => Text(_adminFriendlyErr(e),
           style: const TextStyle(color: AppColors.error)),
       data: (restaurants) {
         if (restaurants.isEmpty) {
@@ -1193,7 +1226,7 @@ class _DisputesSection extends ConsumerWidget {
         padding: EdgeInsets.symmetric(vertical: 16),
         child: Center(child: CircularProgressIndicator()),
       ),
-      error: (e, _) => Text('Error loading disputes: $e',
+      error: (e, _) => Text(_adminFriendlyErr(e),
           style: const TextStyle(color: AppColors.error)),
       data: (disputes) {
         if (disputes.isEmpty) {
@@ -1627,7 +1660,7 @@ class _RedemptionsSection extends ConsumerWidget {
       ),
       error: (e, _) => Padding(
         padding: const EdgeInsets.all(12),
-        child: Text('Failed to load redemptions: $e',
+        child: Text(_adminFriendlyErr(e),
             style: const TextStyle(color: AppColors.error)),
       ),
       data: (rows) {

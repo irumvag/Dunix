@@ -16,6 +16,18 @@ final _disputeServiceProvider = Provider<DisputeService>(
   (_) => buildDisputeService(),
 );
 
+String _friendlyDisputeErr(Object e) {
+  String msg = e.toString();
+  if (msg.startsWith('Exception: ')) msg = msg.substring(11);
+  if (msg.contains('permission-denied') || msg.contains('PERMISSION_DENIED')) {
+    return 'Permission denied. Please sign in and try again.';
+  }
+  if (msg.contains('network') || msg.contains('unavailable')) {
+    return 'Network error. Check your connection and try again.';
+  }
+  return 'Failed to submit dispute: $msg';
+}
+
 /// Screen shown when a customer's payment was rejected.
 /// They can attach a proof screenshot and write an explanation,
 /// then submit to admin for review.
@@ -93,7 +105,7 @@ class _DisputeScreenState extends ConsumerState<DisputeScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('Failed to submit: $e'),
+          content: Text(_friendlyDisputeErr(e)),
           backgroundColor: AppColors.error,
           behavior: SnackBarBehavior.floating,
         ));

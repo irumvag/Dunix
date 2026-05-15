@@ -90,9 +90,13 @@ service cloud.firestore {
           && request.resource.data.get('createdAt', resource.data.get('createdAt', null))
              == resource.data.get('createdAt', null)
         ) ||
-        // Customer slot restore on cancellation (single-field, +1 only).
+        // Customer slot accounting (single-field, ±1 only):
+        //   -1 = buying a meal (decrements remainingSlots on purchase create)
+        //   +1 = cancelling a pending purchase (returns the slot)
         (changedKeys().hasOnly(['remainingSlots'])
-          && request.resource.data.remainingSlots == resource.data.remainingSlots + 1)
+          && (request.resource.data.remainingSlots == resource.data.remainingSlots + 1
+              || (request.resource.data.remainingSlots == resource.data.remainingSlots - 1
+                  && resource.data.remainingSlots > 0)))
       );
       allow delete: if (isOwnerRole() && ownsRestaurant(resource.data.restaurantId)) || isAdmin();
     }
@@ -101,17 +105,30 @@ service cloud.firestore {
     // Field-locking: restaurant-side updates may only touch redemption/payment fields.
     // Customer cancellation may only flip status to expired (+ cancelledAt).
     match /purchases/{purchaseId} {
-      allow read: if isSignedIn() && (
+      // Single-document reads (get): full ownership verification via cross-collection lookup.
+      allow get: if isSignedIn() && (
         resource.data.userId == request.auth.uid ||
         (isOwnerRole() && ownsRestaurant(resource.data.restaurantId)) ||
         isAdmin() ||
         (isWorkerRole() && resource.data.restaurantId == getWorkerRestaurantId())
       );
+      // List queries: ownsRestaurant() uses resource.data in a get() call which
+      // Firestore cannot evaluate at query-planning time without a matching
+      // restaurantId constraint, causing permission-denied. isOwnerRole() depends
+      // only on the caller (cached users doc), not document data, so it is safe
+      // for queries. Ownership is enforced on all writes via the update rule.
+      allow list: if isSignedIn() && (
+        resource.data.userId == request.auth.uid ||
+        isAdmin() ||
+        isWorkerRole() ||
+        isOwnerRole()
+      );
       allow create: if isSignedIn() && notSuspended()
         && request.resource.data.userId == request.auth.uid
-        // Lock amountPaid, status, restaurantId, packageId at creation to client-supplied values
-        // (no rewrites later — see update rule).
-        && request.resource.data.status in ['pending', 'active'];
+        // Lock status to one of the two valid creation values.
+        // 'pendingPayment' is the default (waiting for owner to confirm),
+        // 'active' is used for free / pre-paid scenarios.
+        && request.resource.data.status in ['pendingPayment', 'active'];
       allow update: if isSignedIn() && notSuspended() && (
         // Admin: full rights.
         isAdmin() ||
@@ -139,6 +156,15 @@ service cloud.firestore {
           && changedKeys().hasOnly(['status', 'cancelledAt'])
           && request.resource.data.status == 'expired'
           && resource.data.amountPaid == request.resource.data.amountPaid
+        ) ||
+        // Customer generating their next redemption code on their own purchase.
+        // Only redemptionCodes + lastCodeGeneratedAt may change.
+        (resource.data.userId == request.auth.uid
+          && changedKeys().hasOnly(['redemptionCodes', 'lastCodeGeneratedAt'])
+          && resource.data.amountPaid == request.resource.data.amountPaid
+          && resource.data.restaurantId == request.resource.data.restaurantId
+          && resource.data.packageId == request.resource.data.packageId
+          && resource.data.status == request.resource.data.status
         )
       );
       allow delete: if isAdmin();

@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:shimmer/shimmer.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
@@ -60,10 +62,15 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
                 ),
               ),
               background: pkg.imageUrl != null
-                  ? Image.network(
-                      pkg.imageUrl!,
+                  ? CachedNetworkImage(
+                      imageUrl: pkg.imageUrl!,
                       fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => Container(
+                      placeholder: (_, _) => Shimmer.fromColors(
+                        baseColor: AppColors.primary.withValues(alpha: 0.6),
+                        highlightColor: AppColors.primary.withValues(alpha: 0.3),
+                        child: Container(color: AppColors.primary),
+                      ),
+                      errorWidget: (_, _, _) => Container(
                         color: AppColors.primary.withValues(alpha: 0.8),
                         child: const Icon(
                           Icons.restaurant,
@@ -73,9 +80,15 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
                       ),
                     )
                   : Container(
-                      color: AppColors.primary,
+                      decoration: const BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [AppColors.primary, Color(0xFF7F0000)],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
+                      ),
                       child: const Icon(
-                        Icons.restaurant,
+                        Icons.restaurant_menu,
                         size: 64,
                         color: Colors.white54,
                       ),

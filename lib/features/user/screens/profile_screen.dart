@@ -225,20 +225,22 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         : null;
 
     // Pre-fill controllers whenever restaurant data first becomes available.
-    // Only refill when the user is NOT actively editing to avoid clobbering
-    // their in-progress input — unless the controllers are still empty (first load).
-    ref.listen<AsyncValue<RestaurantModel?>>(ownerRestaurantProvider,
-        (_, next) {
-      next.whenData((r) {
-        if (r == null) return;
-        final controllersEmpty = _mtnCtrl.text.isEmpty &&
-            _airtelCtrl.text.isEmpty &&
-            _payAccountNameCtrl.text.isEmpty;
-        if (!_isEditing || controllersEmpty) {
-          _fillPaymentControllers(r);
-        }
+    // Only owners have a restaurant, so this listener is guarded to avoid
+    // triggering an unnecessary Firestore query for workers/customers.
+    if (isOwner) {
+      ref.listen<AsyncValue<RestaurantModel?>>(ownerRestaurantProvider,
+          (_, next) {
+        next.whenData((r) {
+          if (r == null) return;
+          final controllersEmpty = _mtnCtrl.text.isEmpty &&
+              _airtelCtrl.text.isEmpty &&
+              _payAccountNameCtrl.text.isEmpty;
+          if (!_isEditing || controllersEmpty) {
+            _fillPaymentControllers(r);
+          }
+        });
       });
-    });
+    }
 
     final isAdmin = user?.role == UserRole.admin;
 

@@ -51,6 +51,8 @@ dependencies:
   # Export / Share
   share_plus: ^13.1.0
   path_provider: ^2.1.4
+  pdf: ^3.11.3
+  printing: ^5.13.4
 
   # HTTP (Cloudinary uploads)
   http: ^1.2.2

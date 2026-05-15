@@ -23,12 +23,29 @@ class FirestoreService {
   }
 
   // ── Generate & persist ONE redemption code (call once per meal) ──────────
+  /// Enforces:
+  ///   1. The previous generated code is fully redeemed (one active code).
+  ///   2. The cooldown window has elapsed since the last generation.
+  /// Throws on violation so the caller can show a clear message.
   static Future<String> generateNextCode(String purchaseId) async {
-    final code = _randomCode();
-    await _db.collection(_purchases).doc(purchaseId).update({
-      'redemptionCodes': FieldValue.arrayUnion([code]),
+    return _db.runTransaction<String>((tx) async {
+      final ref = _db.collection(_purchases).doc(purchaseId);
+      final snap = await tx.get(ref);
+      if (!snap.exists) throw Exception('Purchase not found.');
+      final purchase =
+          PurchaseModel.fromJson({'id': snap.id, ...snap.data()!});
+
+      final blocked = purchase.codeGenerationBlockedReason;
+      if (blocked != null) throw Exception(blocked);
+
+      final code = _randomCode();
+      final now = DateTime.now();
+      tx.update(ref, {
+        'redemptionCodes': FieldValue.arrayUnion([code]),
+        'lastCodeGeneratedAt': now.toIso8601String(),
+      });
+      return code;
     });
-    return code;
   }
 
   /// Legacy — generates all codes at once. Kept for backward compat.

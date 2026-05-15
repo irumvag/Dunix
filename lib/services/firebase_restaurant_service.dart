@@ -110,12 +110,14 @@ class FirebaseRestaurantService implements RestaurantService {
 
   @override
   Future<void> updateRestaurant(RestaurantModel restaurant) async {
+    // Always write imageUrl so a successful upload replaces the old URL on
+    // Firestore. Use FieldValue.delete() if the caller explicitly cleared it.
     await _db.collection('restaurants').doc(restaurant.id).update({
       'name': restaurant.name,
       'description': restaurant.description,
       'address': restaurant.address,
       'cuisine': restaurant.cuisine,
-      if (restaurant.imageUrl != null) 'imageUrl': restaurant.imageUrl,
+      'imageUrl': restaurant.imageUrl ?? FieldValue.delete(),
     });
   }
 

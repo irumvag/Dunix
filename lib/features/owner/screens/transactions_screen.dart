@@ -4,11 +4,24 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/router/app_router.dart';
+import '../../../core/services/pdf_report_service.dart';
 import '../../../models/purchase_model.dart';
+import '../../user/providers/restaurant_provider.dart';
 import '../providers/owner_provider.dart';
 
 /// Dedicated transactions/payments history for the logged-in owner.
 /// Filterable by status (All / Pending / Active / Redeemed / Expired).
+String _txFriendlyErr(Object e, {String? prefix}) {
+  String msg = e.toString();
+  if (msg.startsWith('Exception: ')) msg = msg.substring(11);
+  if (msg.contains('permission-denied') || msg.contains('PERMISSION_DENIED')) {
+    msg = 'You don\'t have permission to view transactions.';
+  } else if (msg.contains('network') || msg.contains('unavailable')) {
+    msg = 'Network error. Check your connection and try again.';
+  }
+  return prefix != null ? '$prefix: $msg' : msg;
+}
+
 class TransactionsScreen extends ConsumerStatefulWidget {
   const TransactionsScreen({super.key});
 
@@ -18,6 +31,53 @@ class TransactionsScreen extends ConsumerStatefulWidget {
 
 class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
   PurchaseStatus? _filter;
+  bool _exporting = false;
+
+  String get _filterLabel => switch (_filter) {
+        null => 'All',
+        PurchaseStatus.pendingPayment => 'Pending',
+        PurchaseStatus.active => 'Active',
+        PurchaseStatus.redeemed => 'Redeemed',
+        PurchaseStatus.expired => 'Expired',
+      };
+
+  Future<void> _exportPdf() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final restaurant = ref.read(ownerRestaurantProvider).value;
+    if (restaurant == null) {
+      messenger.showSnackBar(const SnackBar(
+        content: Text('Set up your restaurant before exporting.'),
+        behavior: SnackBarBehavior.floating,
+      ));
+      return;
+    }
+
+    setState(() => _exporting = true);
+    try {
+      final all = await ref.read(recentTransactionsProvider.future);
+      final list =
+          _filter == null ? all : all.where((p) => p.status == _filter).toList();
+
+      final bytes = await PdfReportService.buildTransactionsReport(
+        restaurant: restaurant,
+        purchases: list,
+        statusLabel: _filterLabel,
+      );
+      final filename =
+          'dineix_${restaurant.name.replaceAll(RegExp(r'\s+'), "_").toLowerCase()}_${_filterLabel.toLowerCase()}_${DateFormat('yyyyMMdd').format(DateTime.now())}.pdf';
+      await PdfReportService.shareReport(bytes: bytes, filename: filename);
+    } catch (e) {
+      if (mounted) {
+        messenger.showSnackBar(SnackBar(
+          content: Text(_txFriendlyErr(e, prefix: 'Failed to export PDF')),
+          backgroundColor: AppColors.error,
+          behavior: SnackBarBehavior.floating,
+        ));
+      }
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -39,6 +99,22 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
             }
           },
         ),
+        actions: [
+          IconButton(
+            icon: _exporting
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Icon(Icons.picture_as_pdf_outlined),
+            tooltip: 'Download PDF report',
+            onPressed: _exporting ? null : _exportPdf,
+          ),
+        ],
       ),
       body: Column(
         children: [
@@ -69,7 +145,22 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                 error: (e, _) => ListView(
                   children: [
                     const SizedBox(height: 80),
-                    Center(child: Text('Error: $e')),
+                    Center(
+                      child: Column(
+                        children: [
+                          const Icon(Icons.error_outline, size: 48, color: AppColors.error),
+                          const SizedBox(height: 12),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 32),
+                            child: Text(
+                              _txFriendlyErr(e),
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(color: AppColors.textMuted),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ],
                 ),
                 data: (all) {
