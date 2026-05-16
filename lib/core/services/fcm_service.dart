@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -12,6 +13,7 @@ import 'package:timezone/data/latest.dart' as tz_data;
 class FcmService {
   static final _localNotifications = FlutterLocalNotificationsPlugin();
   static bool _tzInitialized = false;
+  static StreamSubscription<String>? _tokenRefreshSub;
 
   static const _androidChannel = AndroidNotificationChannel(
     'dineix_alerts',
@@ -115,8 +117,11 @@ class FcmService {
           .update({'fcmToken': token});
       debugPrint('[FCM] token saved to Firestore for user $userId');
 
-      // Keep token fresh
-      FirebaseMessaging.instance.onTokenRefresh.listen((newToken) {
+      // Keep token fresh — cancel any prior subscription first to avoid leaks
+      // when the user logs out and a different user logs in.
+      await _tokenRefreshSub?.cancel();
+      _tokenRefreshSub =
+          FirebaseMessaging.instance.onTokenRefresh.listen((newToken) {
         FirebaseFirestore.instance
             .collection('users')
             .doc(userId)
@@ -125,6 +130,13 @@ class FcmService {
     } catch (e) {
       debugPrint('[FCM] saveFcmToken failed (non-fatal): $e');
     }
+  }
+
+  /// Cancel the FCM token refresh listener. Call on logout so we don't keep
+  /// writing tokens to a previous user's doc.
+  static Future<void> cancelFcmTokenListener() async {
+    await _tokenRefreshSub?.cancel();
+    _tokenRefreshSub = null;
   }
 
   // ── Show a local notification ──────────────────────────────────────────────

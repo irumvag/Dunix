@@ -1,10 +1,12 @@
 import 'dart:io';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import '../providers/auth_provider.dart';
 import '../../../core/constants/app_colors.dart';
+import '../../../core/services/cloudinary_storage_service.dart';
 import '../../../core/widgets/primary_button.dart';
 import '../../../models/user_model.dart';
 
@@ -86,7 +88,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
 
     setState(() => _isLoading = true);
     try {
-      await ref.read(authProvider).register(
+      await ref.read(authProvider.notifier).register(
             _nameCtrl.text.trim(),
             _emailCtrl.text.trim(),
             _passCtrl.text,
@@ -98,8 +100,24 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
             businessRegistrationNumber: _selectedRole == UserRole.owner
                 ? _bizRegCtrl.text.trim()
                 : null,
-            businessDocumentUrl: _businessDoc?.path,
+            // Upload happens AFTER register so we have a valid uid for the
+            // storage path and the user is signed in.
+            businessDocumentUrl: null,
           );
+
+      // Owner accounts: upload the business doc to Firebase Storage and patch
+      // the user record with the resulting download URL.
+      if (_selectedRole == UserRole.owner && _businessDoc != null) {
+        final uid = ref.read(authProvider).user?.id;
+        if (uid != null) {
+          final url = await CloudinaryStorageService.uploadBusinessDocument(
+              uid, _businessDoc!);
+          await FirebaseFirestore.instance.collection('users').doc(uid).update({
+            'businessDocumentUrl': url,
+            'businessDocumentUploadedAt': DateTime.now().toIso8601String(),
+          });
+        }
+      }
 
       // For owner accounts: show pending-approval dialog (navigation is
       // handled by GoRouter redirect after the state change, but owners land

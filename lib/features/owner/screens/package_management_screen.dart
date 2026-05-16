@@ -7,6 +7,18 @@ import '../../../core/constants/app_colors.dart';
 import '../../../core/router/app_router.dart';
 import '../../../models/meal_package_model.dart';
 
+String _pkgFriendlyErr(Object e) {
+  String msg = e.toString();
+  if (msg.startsWith('Exception: ')) msg = msg.substring(11);
+  if (msg.contains('permission-denied') || msg.contains('PERMISSION_DENIED')) {
+    return 'You don\'t have permission to view packages.';
+  }
+  if (msg.contains('network') || msg.contains('unavailable')) {
+    return 'Network error. Check your connection and try again.';
+  }
+  return msg;
+}
+
 class PackageManagementScreen extends ConsumerWidget {
   const PackageManagementScreen({super.key});
 
@@ -28,7 +40,28 @@ class PackageManagementScreen extends ConsumerWidget {
       ),
       body: packagesAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => Center(child: Text(e.toString())),
+        error: (e, _) => Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.error_outline, size: 48, color: AppColors.error),
+              const SizedBox(height: 12),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 32),
+                child: Text(
+                  _pkgFriendlyErr(e),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: AppColors.textMuted),
+                ),
+              ),
+              const SizedBox(height: 16),
+              ElevatedButton(
+                onPressed: () => ref.read(ownerPackageProvider.notifier).load(),
+                child: const Text('Retry'),
+              ),
+            ],
+          ),
+        ),
         data: (packages) {
           if (packages.isEmpty) {
             return Center(
@@ -82,28 +115,27 @@ class PackageManagementScreen extends ConsumerWidget {
     WidgetRef ref,
     MealPackageModel pkg,
   ) {
+    final messenger = ScaffoldMessenger.of(context);
     showDialog(
       context: context,
-      builder: (_) => AlertDialog(
+      builder: (dialogCtx) => AlertDialog(
         title: const Text('Delete Package'),
         content: Text('Are you sure you want to delete "${pkg.title}"?'),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.pop(dialogCtx),
             child: const Text('Cancel'),
           ),
           TextButton(
             onPressed: () async {
-              Navigator.pop(context);
+              Navigator.pop(dialogCtx);
               await ref.read(ownerPackageProvider.notifier).delete(pkg.id);
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Package deleted'),
-                    behavior: SnackBarBehavior.floating,
-                  ),
-                );
-              }
+              messenger.showSnackBar(
+                const SnackBar(
+                  content: Text('Package deleted'),
+                  behavior: SnackBarBehavior.floating,
+                ),
+              );
             },
             style: TextButton.styleFrom(foregroundColor: AppColors.error),
             child: const Text('Delete'),

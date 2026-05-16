@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -31,6 +32,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
   PurchaseModel? _completedPurchase;
   RestaurantModel? _restaurant;
   bool _loadingRestaurant = true;
+  bool _restaurantLoadError = false;
   late AnimationController _checkAnim;
   late Animation<double> _scaleAnim;
 
@@ -55,14 +57,14 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
       final r = await service.getRestaurantById(widget.package.restaurantId);
       if (mounted) setState(() { _restaurant = r; _loadingRestaurant = false; });
     } catch (_) {
-      if (mounted) setState(() => _loadingRestaurant = false);
+      if (mounted) setState(() { _loadingRestaurant = false; _restaurantLoadError = true; });
     }
   }
 
   Future<void> _confirmPurchase() async {
     setState(() => _isLoading = true);
     try {
-      final userId = ref.read(authProvider).state.user!.id;
+      final userId = ref.read(authProvider).user!.id;
       final purchase = await ref
           .read(purchaseServiceProvider)
           .createPurchase(widget.package, userId, quantity: widget.quantity);
@@ -71,8 +73,8 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
       await FcmService.notifyPurchaseConfirmed(purchase.packageTitle);
 
       setState(() => _completedPurchase = purchase);
-      _checkAnim.forward();
-      HapticFeedback.heavyImpact();
+      unawaited(_checkAnim.forward());
+      unawaited(HapticFeedback.heavyImpact());
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -436,6 +438,39 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
                 padding: EdgeInsets.symmetric(vertical: 20),
                 child: CircularProgressIndicator(),
               ))
+            else if (_restaurantLoadError && _restaurant == null)
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColors.warning.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                      color: AppColors.warning.withValues(alpha: 0.3)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.warning_amber_rounded,
+                        size: 16, color: AppColors.warning),
+                    const SizedBox(width: 8),
+                    const Expanded(
+                      child: Text(
+                        'Could not load payment details. You can still place your order and contact the restaurant.',
+                        style:
+                            TextStyle(fontSize: 12, color: AppColors.warning),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    GestureDetector(
+                      onTap: _fetchRestaurant,
+                      child: const Text('Retry',
+                          style: TextStyle(
+                              fontSize: 12,
+                              color: AppColors.info,
+                              fontWeight: FontWeight.bold)),
+                    ),
+                  ],
+                ),
+              )
             else if (hasPaymentInfo) ...[
               Card(
                 margin: EdgeInsets.zero,

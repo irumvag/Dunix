@@ -1,0 +1,35 @@
+# Analyzer + linter configuration.
+include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  language:
+    strict-casts: false
+    strict-inference: false
+    strict-raw-types: false
+  errors:
+    # Fire-and-forget futures (FCM notifications, animations, navigation) are
+    # intentional throughout the app — surface as info, not warnings, so real
+    # warnings remain easy to spot.
+    unawaited_futures: info
+    # Treat dead code as a warning (it's a real signal of broken logic).
+    dead_code: warning
+  exclude:
+    - "**/*.g.dart"
+    - "**/*.freezed.dart"
+    - "build/**"
+    - ".dart_tool/**"
+
+linter:
+  rules:
+    # Bug-catching lints worth the noise:
+    avoid_empty_else: true
+    avoid_relative_lib_imports: true
+    avoid_type_to_string: true
+    cancel_subscriptions: true
+    close_sinks: true
+    no_duplicate_case_values: true
+    throw_in_finally: true
+    unawaited_futures: true
+    unrelated_type_equality_checks: true
+    use_build_context_synchronously: true
+    valid_regexps: true

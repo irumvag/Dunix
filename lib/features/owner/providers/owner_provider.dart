@@ -3,39 +3,58 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../models/meal_package_model.dart';
 import '../../../models/analytics_model.dart';
 import '../../../models/purchase_model.dart';
-import '../../../mock/mock_data.dart';
-import '../../../mock/mock_flag.dart';
 import '../../../services/package_service.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../user/providers/restaurant_provider.dart';
 
+/// Run a `whereIn` query in chunks of 30 (Firestore's hard cap) and merge the
+/// resulting docs. Returns an empty list if [values] is empty.
+Future<List<QueryDocumentSnapshot<Map<String, dynamic>>>> _whereInChunked(
+  Query<Map<String, dynamic>> Function(List<String> chunk) buildQuery,
+  List<String> values,
+) async {
+  if (values.isEmpty) return const [];
+  final all = <QueryDocumentSnapshot<Map<String, dynamic>>>[];
+  for (var i = 0; i < values.length; i += 30) {
+    final chunk = values.sublist(
+        i, i + 30 > values.length ? values.length : i + 30);
+    final snap = await buildQuery(chunk).get();
+    all.addAll(snap.docs);
+  }
+  return all;
+}
+
 // ── Owner packages ─────────────────────────────────────────────────────────────
 class OwnerPackageNotifier
-    extends StateNotifier<AsyncValue<List<MealPackageModel>>> {
-  OwnerPackageNotifier(this._service, this._ownerId, this._ref)
-      : super(const AsyncLoading()) {
-    load();
+    extends Notifier<AsyncValue<List<MealPackageModel>>> {
+  @override
+  AsyncValue<List<MealPackageModel>> build() {
+    ref.watch(authProvider); // rebuild when auth changes
+    Future(() => load());
+    return const AsyncLoading();
   }
 
-  final PackageService _service;
-  final String _ownerId;
-  final Ref _ref;
+  PackageService get _service => ref.read(packageServiceProvider);
 
   Future<void> load() async {
+    final ownerId = ref.read(authProvider).user?.id ?? '';
+    if (ownerId.isEmpty) {
+      state = const AsyncData([]);
+      return;
+    }
     state = const AsyncLoading();
     try {
-      final data = await _service.getOwnerPackages(_ownerId);
+      final data = await _service.getOwnerPackages(ownerId);
       state = AsyncData(data);
     } catch (e, st) {
       state = AsyncError(e, st);
     }
   }
 
-  /// Invalidate customer-facing providers so their next access re-fetches fresh
-  /// data after any mutation (create / update / delete / toggle).
   void _invalidateCustomerProviders() {
-    _ref.invalidate(activePackagesProvider);
-    _ref.invalidate(restaurantProvider);
+    ref.invalidate(activePackagesProvider);
+    ref.invalidate(restaurantProvider);
+    ref.invalidate(ownerRestaurantProvider);
   }
 
   Future<void> create(MealPackageModel pkg) async {
@@ -72,20 +91,24 @@ class OwnerPackageNotifier
   }
 }
 
-final ownerPackageProvider = StateNotifierProvider<OwnerPackageNotifier,
-    AsyncValue<List<MealPackageModel>>>((ref) {
-  final ownerId = ref.watch(authProvider).state.user?.id ?? '';
-  return OwnerPackageNotifier(ref.read(packageServiceProvider), ownerId, ref);
-});
+final ownerPackageProvider = NotifierProvider<OwnerPackageNotifier,
+    AsyncValue<List<MealPackageModel>>>(OwnerPackageNotifier.new);
 
 // ── Owner analytics ────────────────────────────────────────────────────────────
 final ownerAnalyticsProvider =
     FutureProvider.autoDispose<OwnerAnalytics>((ref) async {
-  final ownerId = ref.watch(authProvider).state.user?.id ?? '';
-  if (useMock) return MockData.ownerAnalytics(ownerId);
+  final ownerId = ref.watch(authProvider).user?.id ?? '';
+  if (ownerId.isEmpty) {
+    return const OwnerAnalytics(
+      totalRevenue: 0,
+      totalRedemptions: 0,
+      activePackages: 0,
+      totalPackages: 0,
+      revenueByDay: [],
+    );
+  }
 
   final db = FirebaseFirestore.instance;
-  // Get owner's restaurant IDs
   final rSnap = await db
       .collection('restaurants')
       .where('ownerId', isEqualTo: ownerId)
@@ -102,27 +125,34 @@ final ownerAnalyticsProvider =
     );
   }
 
-  // Get all purchases for those restaurants (batch in 30s if needed)
-  final pSnap = await db
-      .collection('purchases')
-      .where('restaurantId', whereIn: restaurantIds.take(30).toList())
-      .get();
+  final purchaseDocs = await _whereInChunked(
+    (chunk) => db.collection('purchases').where('restaurantId', whereIn: chunk),
+    restaurantIds,
+  );
 
-  // Get package counts
-  final pkgSnap = await db
-      .collection('packages')
-      .where('restaurantId', whereIn: restaurantIds.take(30).toList())
-      .get();
+  final packageDocs = await _whereInChunked(
+    (chunk) => db.collection('packages').where('restaurantId', whereIn: chunk),
+    restaurantIds,
+  );
 
   double totalRevenue = 0;
   int totalRedemptions = 0;
+  int mealsRedeemed = 0;
+  int mealsPending = 0;
   final Map<String, double> revenueMap = {};
 
-  for (final doc in pSnap.docs) {
+  for (final doc in purchaseDocs) {
     final data = doc.data();
     final amount = (data['amountPaid'] as num?)?.toDouble() ?? 0;
+    final status = data['status'] as String? ?? '';
+    final quantity = (data['quantity'] as num?)?.toInt() ?? 1;
+    final usedCodes = (data['usedCodes'] as List<dynamic>?)?.length ?? 0;
+
     totalRevenue += amount;
-    if ((data['status'] as String?) == 'redeemed') totalRedemptions++;
+    if (status == 'redeemed') totalRedemptions++;
+    mealsRedeemed += usedCodes;
+    if (status == 'active') mealsPending += quantity - usedCodes;
+
     final purchasedAt = data['purchasedAt'] as String?;
     if (purchasedAt != null) {
       final day = purchasedAt.substring(0, 10);
@@ -131,7 +161,7 @@ final ownerAnalyticsProvider =
   }
 
   final activePackages =
-      pkgSnap.docs.where((d) => d.data()['isActive'] == true).length;
+      packageDocs.where((d) => d.data()['isActive'] == true).length;
 
   final revenueByDay = revenueMap.entries.map((e) {
     return RevenueDataPoint(
@@ -146,25 +176,18 @@ final ownerAnalyticsProvider =
     totalRevenue: totalRevenue,
     totalRedemptions: totalRedemptions,
     activePackages: activePackages,
-    totalPackages: pkgSnap.docs.length,
+    totalPackages: packageDocs.length,
     revenueByDay: revenueByDay,
+    mealsRedeemed: mealsRedeemed,
+    mealsPending: mealsPending,
   );
 });
 
 // ── All transactions (payments) for owner's restaurants ───────────────────────
 final recentTransactionsProvider =
     FutureProvider.autoDispose<List<PurchaseModel>>((ref) async {
-  final ownerId = ref.watch(authProvider).state.user?.id ?? '';
-  if (useMock) {
-    final restaurantIds = MockData.restaurants
-        .where((r) => r.ownerId == ownerId)
-        .map((r) => r.id)
-        .toSet();
-    return MockData.purchases
-        .where((p) => restaurantIds.contains(p.restaurantId))
-        .toList()
-      ..sort((a, b) => b.purchasedAt.compareTo(a.purchasedAt));
-  }
+  final ownerId = ref.watch(authProvider).user?.id ?? '';
+  if (ownerId.isEmpty) return [];
 
   final db = FirebaseFirestore.instance;
   final rSnap = await db
@@ -174,37 +197,27 @@ final recentTransactionsProvider =
   final restaurantIds = rSnap.docs.map((d) => d.id).toList();
   if (restaurantIds.isEmpty) return [];
 
-  final pSnap = await db
-      .collection('purchases')
-      .where('restaurantId', whereIn: restaurantIds.take(30).toList())
-      .get();
+  final purchaseDocs = await _whereInChunked(
+    (chunk) => db.collection('purchases').where('restaurantId', whereIn: chunk),
+    restaurantIds,
+  );
 
-  final list = pSnap.docs
+  return purchaseDocs
       .map((d) => PurchaseModel.fromJson({'id': d.id, ...d.data()}))
       .toList()
     ..sort((a, b) => b.purchasedAt.compareTo(a.purchasedAt));
-  return list;
 });
 
 // ── Real-time stream of NEW purchases for owner (for push notifications) ────────
-/// Returns a stream that emits the list of purchases for all the owner's
-/// restaurants in real-time. The dashboard uses `ref.listen` on this to fire
-/// a local notification whenever a new purchase arrives.
 final ownerPurchaseStreamProvider =
     StreamProvider.autoDispose<List<PurchaseModel>>((ref) async* {
-  if (useMock) {
-    yield [];
-    return;
-  }
-
-  final ownerId = ref.watch(authProvider).state.user?.id ?? '';
+  final ownerId = ref.watch(authProvider).user?.id ?? '';
   if (ownerId.isEmpty) {
     yield [];
     return;
   }
 
   final db = FirebaseFirestore.instance;
-  // First, fetch the owner's restaurant IDs
   final rSnap = await db
       .collection('restaurants')
       .where('ownerId', isEqualTo: ownerId)
@@ -215,10 +228,11 @@ final ownerPurchaseStreamProvider =
     return;
   }
 
-  // Stream purchases for those restaurants
+  // Stream is limited to 30 restaurants (Firestore whereIn cap). Multi-stream
+  // merge is non-trivial; one-shot queries above use _whereInChunked instead.
   yield* db
       .collection('purchases')
-      .where('restaurantId', whereIn: restaurantIds.take(10).toList())
+      .where('restaurantId', whereIn: restaurantIds.take(30).toList())
       .snapshots()
       .map((snap) => snap.docs
           .map((d) => PurchaseModel.fromJson({'id': d.id, ...d.data()}))

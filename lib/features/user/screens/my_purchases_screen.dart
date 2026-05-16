@@ -12,6 +12,18 @@ import '../../../core/services/fcm_service.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../widgets/export_button.dart';
 
+String _friendlyErr(Object e) {
+  String msg = e.toString();
+  if (msg.startsWith('Exception: ')) msg = msg.substring(11);
+  if (msg.contains('permission-denied') || msg.contains('PERMISSION_DENIED')) {
+    return 'You don\'t have permission to view purchases.';
+  }
+  if (msg.contains('network') || msg.contains('unavailable')) {
+    return 'Network error. Check your connection and try again.';
+  }
+  return msg;
+}
+
 class MyPurchasesScreen extends ConsumerStatefulWidget {
   const MyPurchasesScreen({super.key});
 
@@ -74,16 +86,16 @@ class _MyPurchasesScreenState extends ConsumerState<MyPurchasesScreen>
       customerPurchaseStreamProvider,
       (prev, next) {
         next.whenData((purchases) {
+          bool anyChanged = false;
           for (final p in purchases) {
             final prevStatus = _knownStatuses[p.id];
             if (prevStatus == null) {
-              // First time seeing this purchase — just record it
               _knownStatuses[p.id] = p.status;
               continue;
             }
             if (prevStatus == p.status) continue;
-            // Status changed!
             _knownStatuses[p.id] = p.status;
+            anyChanged = true;
             if (prevStatus == PurchaseStatus.pendingPayment &&
                 p.status == PurchaseStatus.active) {
               FcmService.notifyPaymentConfirmed(p.packageTitle);
@@ -94,18 +106,23 @@ class _MyPurchasesScreenState extends ConsumerState<MyPurchasesScreen>
               FcmService.notifyRedemptionSuccess(p.packageTitle);
             }
           }
+          // Refresh the displayed list whenever any status changed so the
+          // Active tab reflects the new state without a manual pull-to-refresh.
+          if (anyChanged) {
+            ref.read(purchaseProvider.notifier).load();
+          }
         });
       },
     );
 
     // ── Listen for owner approval/rejection (owner role only) ────────────────
-    final user = ref.watch(authProvider).state.user;
+    final user = ref.watch(authProvider).user;
     if (user?.role == UserRole.owner) {
       ref.listen<AsyncValue<Map<String, dynamic>?>>(
         userDocStreamProvider,
         (prev, next) {
-          final prevData = prev?.valueOrNull;
-          final nextData = next.valueOrNull;
+          final prevData = prev?.asData?.value;
+          final nextData = next.asData?.value;
           if (prevData == null || nextData == null) return;
           final prevStatus = prevData['ownerStatus'] as String?;
           final nextStatus = nextData['ownerStatus'] as String?;
@@ -117,7 +134,10 @@ class _MyPurchasesScreenState extends ConsumerState<MyPurchasesScreen>
     }
     final isOwner = user?.role == UserRole.owner;
 
-    final allPurchases = purchasesAsync.valueOrNull ?? const [];
+    final allPurchases = purchasesAsync.asData?.value ?? const [];
+    final pendingCount = allPurchases
+        .where((p) => p.status == PurchaseStatus.pendingPayment)
+        .length;
 
     return Scaffold(
       appBar: AppBar(
@@ -146,10 +166,19 @@ class _MyPurchasesScreenState extends ConsumerState<MyPurchasesScreen>
           labelColor: Colors.white,
           unselectedLabelColor: Colors.white60,
           indicatorColor: AppColors.secondary,
-          tabs: const [
-            Tab(text: 'Active'),
-            Tab(text: 'Payments'),
-            Tab(text: 'Redeemed'),
+          tabs: [
+            Tab(
+              child: Badge(
+                isLabelVisible: pendingCount > 0,
+                label: Text('$pendingCount'),
+                child: const Padding(
+                  padding: EdgeInsets.only(right: 8),
+                  child: Text('Active'),
+                ),
+              ),
+            ),
+            const Tab(text: 'Payments'),
+            const Tab(text: 'Redeemed'),
           ],
         ),
       ),
@@ -163,7 +192,14 @@ class _MyPurchasesScreenState extends ConsumerState<MyPurchasesScreen>
               const Icon(Icons.error_outline,
                   size: 48, color: AppColors.error),
               const SizedBox(height: 12),
-              Text(e.toString()),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 32),
+                child: Text(
+                  _friendlyErr(e),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: AppColors.textMuted),
+                ),
+              ),
               const SizedBox(height: 16),
               ElevatedButton(
                 onPressed: () =>

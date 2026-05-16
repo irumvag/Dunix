@@ -17,9 +17,10 @@ class RouteGuards {
         location == AppRoutes.forgotPassword;
     final isOnOwner = location.startsWith('/owner');
     final isOnAdmin = location.startsWith('/admin');
+    final isOnWorker = location.startsWith('/worker');
 
-    // Still restoring session — stay on auth screens while loading
-    if (isLoading) return isOnAuth ? null : AppRoutes.login;
+    // Still restoring session — stay put while loading
+    if (isLoading) return null;
 
     // Not logged in → force to login (but allow auth screens)
     if (!isLoggedIn || authState.user == null) {
@@ -35,17 +36,23 @@ class RouteGuards {
     // Admin can preview any area freely
     if (role == UserRole.admin) return null;
 
+    // Worker can be on their dashboard, shared screens, and customer-browse routes
+    if (role == UserRole.worker) {
+      const workerAllowed = [
+        '/worker', '/profile', '/home', '/restaurant', '/package',
+        '/my-purchases', '/checkout', '/dispute', '/error',
+      ];
+      final allowed = workerAllowed.any((p) => location.startsWith(p));
+      if (!allowed) return _roleHome(role);
+      return null;
+    }
+
     // Wrong role area → redirect to own role home
     if (isOnOwner && role != UserRole.owner) return _roleHome(role);
     if (isOnAdmin && role != UserRole.admin) return _roleHome(role);
+    if (isOnWorker && role != UserRole.worker) return _roleHome(role);
 
-    // Owner or admin somehow on user-only routes → send to their home.
-    // Exceptions: /package/*, /restaurant/*, /profile, /checkout/* remain
-    // open so admin can preview and owners can access shared content.
-    if (role == UserRole.owner) {
-      const ownerBlockedPaths = [AppRoutes.home, AppRoutes.myPurchases];
-      if (ownerBlockedPaths.contains(location)) return _roleHome(role);
-    }
+    // Owners can browse as customers — no blocked paths
 
     return null; // allow
   }
@@ -53,6 +60,7 @@ class RouteGuards {
   static String _roleHome(UserRole role) => switch (role) {
         UserRole.admin => AppRoutes.adminPanel,
         UserRole.owner => AppRoutes.ownerDashboard,
+        UserRole.worker => AppRoutes.workerDashboard,
         UserRole.user => AppRoutes.home,
       };
 }

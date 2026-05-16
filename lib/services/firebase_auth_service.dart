@@ -63,14 +63,9 @@ class FirebaseAuthService implements AuthService {
   Future<({UserModel user, String token, String refreshToken})>
       signInWithGoogle() async {
     try {
-      final googleUser = await GoogleSignIn().signIn();
-      if (googleUser == null) throw AppException('Google sign-in cancelled.');
-
-      final googleAuth = await googleUser.authentication;
-      final credential = GoogleAuthProvider.credential(
-        accessToken: googleAuth.accessToken,
-        idToken: googleAuth.idToken,
-      );
+      final googleUser = await GoogleSignIn.instance.authenticate();
+      final idToken = googleUser.authentication.idToken;
+      final credential = GoogleAuthProvider.credential(idToken: idToken);
 
       final userCredential = await _auth.signInWithCredential(credential);
       final uid = userCredential.user!.uid;
@@ -95,6 +90,11 @@ class FirebaseAuthService implements AuthService {
         await _db.collection('users').doc(uid).set(data);
       }
       return (user: user, token: token, refreshToken: '');
+    } on GoogleSignInException catch (e) {
+      if (e.code == GoogleSignInExceptionCode.canceled) {
+        throw AppException('Google sign-in cancelled.');
+      }
+      throw AppException(e.description ?? 'Google sign-in failed.');
     } on FirebaseAuthException catch (e) {
       throw AppException(e.message ?? 'Google sign-in failed');
     }

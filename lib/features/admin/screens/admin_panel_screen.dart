@@ -6,11 +6,25 @@ import 'package:intl/intl.dart';
 import 'package:go_router/go_router.dart';
 import '../providers/admin_provider.dart';
 import '../../auth/providers/auth_provider.dart';
+import '../../user/providers/restaurant_provider.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/services/fcm_service.dart';
 import '../../../models/user_model.dart';
+import '../../../models/restaurant_model.dart';
 import '../../../models/dispute_model.dart';
+
+String _adminFriendlyErr(Object e) {
+  String msg = e.toString();
+  if (msg.startsWith('Exception: ')) msg = msg.substring(11);
+  if (msg.contains('permission-denied') || msg.contains('PERMISSION_DENIED')) {
+    return 'Admin access required. Please sign in with an admin account.';
+  }
+  if (msg.contains('network') || msg.contains('unavailable')) {
+    return 'Network error. Check your connection and try again.';
+  }
+  return msg;
+}
 
 class AdminPanelScreen extends ConsumerWidget {
   const AdminPanelScreen({super.key});
@@ -25,8 +39,13 @@ class AdminPanelScreen extends ConsumerWidget {
         automaticallyImplyLeading: false,
         actions: [
           IconButton(
+            icon: const Icon(Icons.person_outline, color: Colors.white),
+            tooltip: 'My Profile',
+            onPressed: () => context.push(AppRoutes.profile),
+          ),
+          IconButton(
             icon: const Icon(Icons.logout, color: Colors.white),
-            onPressed: () => ref.read(authProvider).logout(),
+            onPressed: () => ref.read(authProvider.notifier).logout(),
           ),
         ],
       ),
@@ -37,7 +56,28 @@ class AdminPanelScreen extends ConsumerWidget {
       ),
       body: usersAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => Center(child: Text(e.toString())),
+        error: (e, _) => Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.error_outline, size: 48, color: AppColors.error),
+              const SizedBox(height: 12),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 32),
+                child: Text(
+                  _adminFriendlyErr(e),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: AppColors.textMuted),
+                ),
+              ),
+              const SizedBox(height: 16),
+              ElevatedButton(
+                onPressed: () => ref.read(adminUserProvider.notifier).load(),
+                child: const Text('Retry'),
+              ),
+            ],
+          ),
+        ),
         data: (users) {
           final pending = users
               .where((u) => u.ownerStatus == OwnerStatus.pending)
@@ -146,6 +186,15 @@ class AdminPanelScreen extends ConsumerWidget {
                 ),
                 const SizedBox(height: 20),
 
+                // ── Restaurants ─────────────────────────────────────────────
+                const _SectionHeader(
+                  title: 'Restaurants',
+                  color: AppColors.primary,
+                ),
+                const SizedBox(height: 8),
+                const _RestaurantsSection(),
+                const SizedBox(height: 20),
+
                 // ── Disputes ────────────────────────────────────────────────
                 const _DisputesSectionHeader(),
                 const SizedBox(height: 8),
@@ -175,16 +224,16 @@ class AdminPanelScreen extends ConsumerWidget {
   ) async {
     final ok = await showDialog<bool>(
       context: context,
-      builder: (_) => AlertDialog(
+      builder: (dialogCtx) => AlertDialog(
         title: const Text('Delete User'),
         content: Text('Delete ${user.name}? This cannot be undone.'),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => Navigator.pop(dialogCtx, false),
             child: const Text('Cancel'),
           ),
           TextButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => Navigator.pop(dialogCtx, true),
             style: TextButton.styleFrom(foregroundColor: AppColors.error),
             child: const Text('Delete'),
           ),
@@ -216,19 +265,21 @@ class AdminPanelScreen extends ConsumerWidget {
       builder: (_) => StatefulBuilder(
         builder: (ctx, setState) => AlertDialog(
           title: Text('Change Role — ${user.name}'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: UserRole.values
-                .map(
-                  (r) => RadioListTile<UserRole>(
-                    title: Text(r.name.toUpperCase()),
-                    value: r,
-                    groupValue: selected,
-                    onChanged: (v) => setState(() => selected = v!),
-                    activeColor: AppColors.primary,
-                  ),
-                )
-                .toList(),
+          content: RadioGroup<UserRole>(
+            groupValue: selected,
+            onChanged: (v) => setState(() => selected = v!),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: UserRole.values
+                  .map(
+                    (r) => RadioListTile<UserRole>(
+                      title: Text(r.name.toUpperCase()),
+                      value: r,
+                      activeColor: AppColors.primary,
+                    ),
+                  )
+                  .toList(),
+            ),
           ),
           actions: [
             TextButton(
@@ -291,7 +342,7 @@ class AdminPanelScreen extends ConsumerWidget {
 
     await showDialog(
       context: context,
-      builder: (_) => AlertDialog(
+      builder: (dialogCtx) => AlertDialog(
         shape:
             RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Row(
@@ -353,7 +404,7 @@ class AdminPanelScreen extends ConsumerWidget {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.pop(dialogCtx),
             child: const Text('Cancel'),
           ),
           FilledButton.icon(
@@ -361,7 +412,7 @@ class AdminPanelScreen extends ConsumerWidget {
             label: const Text('Save'),
             onPressed: () async {
               if (!(formKey.currentState?.validate() ?? false)) return;
-              Navigator.pop(context);
+              Navigator.pop(dialogCtx);
               await ref.read(adminUserProvider.notifier).updateUserInfo(
                     user.id,
                     nameCtrl.text.trim(),
@@ -435,14 +486,23 @@ class AdminPanelScreen extends ConsumerWidget {
             ),
             ElevatedButton(
               onPressed: () async {
-                if (nameCtrl.text.trim().isEmpty ||
-                    emailCtrl.text.trim().isEmpty) {
+                final name = nameCtrl.text.trim();
+                final email = emailCtrl.text.trim();
+                if (name.isEmpty || email.isEmpty) return;
+                if (!email.contains('@') || !email.contains('.')) {
+                  ScaffoldMessenger.of(ctx).showSnackBar(
+                    const SnackBar(
+                      content: Text('Please enter a valid email address.'),
+                      backgroundColor: AppColors.error,
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
                   return;
                 }
                 Navigator.pop(ctx);
                 await ref
                     .read(adminUserProvider.notifier)
-                    .addUser(nameCtrl.text.trim(), emailCtrl.text.trim(), role);
+                    .addUser(name, email, role);
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(
@@ -459,6 +519,107 @@ class AdminPanelScreen extends ConsumerWidget {
         ),
       ),
     );
+  }
+}
+
+// ── Restaurants management section ───────────────────────────────────────────
+class _RestaurantsSection extends ConsumerStatefulWidget {
+  const _RestaurantsSection();
+
+  @override
+  ConsumerState<_RestaurantsSection> createState() =>
+      _RestaurantsSectionState();
+}
+
+class _RestaurantsSectionState extends ConsumerState<_RestaurantsSection> {
+  final Set<String> _toggling = {};
+
+  @override
+  Widget build(BuildContext context) {
+    final restaurantsAsync = ref.watch(adminAllRestaurantsProvider);
+    final theme = Theme.of(context);
+
+    return restaurantsAsync.when(
+      loading: () =>
+          const SizedBox(height: 60, child: Center(child: CircularProgressIndicator())),
+      error: (e, _) => Text(_adminFriendlyErr(e),
+          style: const TextStyle(color: AppColors.error)),
+      data: (restaurants) {
+        if (restaurants.isEmpty) {
+          return const Text('No restaurants found.',
+              style: TextStyle(color: AppColors.textMuted));
+        }
+        return Column(
+          children: restaurants.map((r) {
+            final isToggling = _toggling.contains(r.id);
+            return Card(
+              margin: const EdgeInsets.only(bottom: 8),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+                side: BorderSide(
+                  color: r.isActive
+                      ? AppColors.success.withValues(alpha: 0.3)
+                      : AppColors.textMuted.withValues(alpha: 0.3),
+                ),
+              ),
+              child: ListTile(
+                leading: CircleAvatar(
+                  backgroundColor: r.isActive
+                      ? AppColors.success.withValues(alpha: 0.12)
+                      : Colors.grey.shade200,
+                  child: Icon(Icons.storefront,
+                      color: r.isActive
+                          ? AppColors.success
+                          : AppColors.textMuted,
+                      size: 20),
+                ),
+                title: Text(r.name,
+                    style: theme.textTheme.bodyMedium
+                        ?.copyWith(fontWeight: FontWeight.bold)),
+                subtitle: Text(r.address,
+                    style: theme.textTheme.labelSmall
+                        ?.copyWith(color: AppColors.textMuted),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis),
+                trailing: isToggling
+                    ? const SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(strokeWidth: 2))
+                    : Switch(
+                        value: r.isActive,
+                        activeThumbColor: AppColors.success,
+                        activeTrackColor:
+                            AppColors.success.withValues(alpha: 0.4),
+                        onChanged: (_) => _toggleActive(r),
+                      ),
+              ),
+            );
+          }).toList(),
+        );
+      },
+    );
+  }
+
+  Future<void> _toggleActive(RestaurantModel r) async {
+    setState(() => _toggling.add(r.id));
+    try {
+      final service = ref.read(restaurantServiceProvider);
+      await service.toggleRestaurantActive(r.id, !r.isActive);
+      ref.invalidate(adminAllRestaurantsProvider);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Failed: $e'),
+            backgroundColor: AppColors.error,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _toggling.remove(r.id));
+    }
   }
 }
 
@@ -585,6 +746,9 @@ class _UserTile extends StatelessWidget {
       case UserRole.owner:
         roleColor = AppColors.secondary;
         roleIcon = Icons.restaurant;
+      case UserRole.worker:
+        roleColor = AppColors.success;
+        roleIcon = Icons.badge_outlined;
       case UserRole.user:
         roleColor = AppColors.info;
         roleIcon = Icons.person;
@@ -606,8 +770,16 @@ class _UserTile extends StatelessWidget {
       }
     }
 
+    final isPending = user.ownerStatus == OwnerStatus.pending;
+
     Widget card = Card(
       margin: const EdgeInsets.only(bottom: 8),
+      shape: isPending
+          ? RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: BorderSide(color: AppColors.warning.withValues(alpha: 0.5), width: 1.5),
+            )
+          : null,
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Column(
@@ -787,10 +959,7 @@ class _UserTile extends StatelessWidget {
               Row(
                 children: [
                   Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 3,
-                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                     decoration: BoxDecoration(
                       color: statusColor!.withValues(alpha: 0.1),
                       borderRadius: BorderRadius.circular(6),
@@ -804,36 +973,51 @@ class _UserTile extends StatelessWidget {
                       ),
                     ),
                   ),
-                  const Spacer(),
-                  if (user.businessDocumentUrl != null)
+                  if (user.businessDocumentUrl != null) ...[
+                    const SizedBox(width: 8),
                     TextButton.icon(
                       icon: const Icon(Icons.description_outlined, size: 14),
                       label: const Text('View Doc'),
                       style: TextButton.styleFrom(
                         foregroundColor: AppColors.info,
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
                       ),
                       onPressed: () => _showDocumentSheet(context, user),
                     ),
-                  if (onApprove != null)
-                    TextButton.icon(
-                      icon: const Icon(Icons.check, size: 14),
-                      label: const Text('Approve'),
-                      style: TextButton.styleFrom(
-                        foregroundColor: AppColors.success,
-                      ),
-                      onPressed: onApprove,
-                    ),
-                  if (onReject != null)
-                    TextButton.icon(
-                      icon: const Icon(Icons.close, size: 14),
-                      label: const Text('Reject'),
-                      style: TextButton.styleFrom(
-                        foregroundColor: AppColors.error,
-                      ),
-                      onPressed: onReject,
-                    ),
+                  ],
                 ],
               ),
+              if (onApprove != null || onReject != null) ...[
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    if (onReject != null)
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: onReject,
+                          icon: const Icon(Icons.close, size: 16),
+                          label: const Text('Reject'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppColors.error,
+                            side: const BorderSide(color: AppColors.error),
+                          ),
+                        ),
+                      ),
+                    if (onApprove != null && onReject != null) const SizedBox(width: 8),
+                    if (onApprove != null)
+                      Expanded(
+                        child: FilledButton.icon(
+                          onPressed: onApprove,
+                          icon: const Icon(Icons.check, size: 16),
+                          label: const Text('Approve'),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: AppColors.success,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
             ],
           ],
         ),
@@ -867,7 +1051,6 @@ class _BusinessDocSheet extends StatelessWidget {
     final theme = Theme.of(context);
     final dateFmt = DateFormat('d MMM yyyy, HH:mm');
     final docUrl = user.businessDocumentUrl!;
-    final isLocal = !docUrl.startsWith('http');
 
     return DraggableScrollableSheet(
       initialChildSize: 0.75,
@@ -944,17 +1127,11 @@ class _BusinessDocSheet extends StatelessWidget {
 
             ClipRRect(
               borderRadius: BorderRadius.circular(12),
-              child: isLocal
-                  ? Image.file(
-                      File(docUrl),
-                      fit: BoxFit.contain,
-                      errorBuilder: (_, _, _) => _docError(),
-                    )
-                  : Image.network(
-                      docUrl,
-                      fit: BoxFit.contain,
-                      errorBuilder: (_, _, _) => _docError(),
-                    ),
+              child: Image.network(
+                docUrl,
+                fit: BoxFit.contain,
+                errorBuilder: (_, _, _) => _docError(),
+              ),
             ),
           ],
         ),
@@ -1030,7 +1207,7 @@ class _DisputesSectionHeader extends ConsumerWidget {
         (list) => list.where((d) => d.isPending).length);
     return _SectionHeader(
       title: 'Payment Disputes',
-      count: pending.valueOrNull,
+      count: pending.asData?.value,
       color: AppColors.error,
     );
   }
@@ -1049,7 +1226,7 @@ class _DisputesSection extends ConsumerWidget {
         padding: EdgeInsets.symmetric(vertical: 16),
         child: Center(child: CircularProgressIndicator()),
       ),
-      error: (e, _) => Text('Error loading disputes: $e',
+      error: (e, _) => Text(_adminFriendlyErr(e),
           style: const TextStyle(color: AppColors.error)),
       data: (disputes) {
         if (disputes.isEmpty) {
@@ -1483,7 +1660,7 @@ class _RedemptionsSection extends ConsumerWidget {
       ),
       error: (e, _) => Padding(
         padding: const EdgeInsets.all(12),
-        child: Text('Failed to load redemptions: $e',
+        child: Text(_adminFriendlyErr(e),
             style: const TextStyle(color: AppColors.error)),
       ),
       data: (rows) {

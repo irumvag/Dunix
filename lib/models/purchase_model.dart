@@ -40,6 +40,15 @@ class PurchaseModel {
   /// Distinguishes "rejected by owner" from "naturally expired".
   final DateTime? paymentRejectedAt;
 
+  /// Timestamp of the most recent code generation. Used to enforce a
+  /// cool-down between successive generations on multi-meal packages so the
+  /// customer can't pre-generate every code at once.
+  final DateTime? lastCodeGeneratedAt;
+
+  /// Minimum minutes between code generations on a multi-meal package.
+  /// Single-meal purchases are unaffected (only one code ever exists).
+  static const int codeCooldownMinutes = 5;
+
   const PurchaseModel({
     required this.id,
     required this.userId,
@@ -59,6 +68,7 @@ class PurchaseModel {
     this.mealsPerDay = 1,
     this.packageType = 'oneTime',
     this.paymentRejectedAt,
+    this.lastCodeGeneratedAt,
   });
 
   // ── Computed helpers ─────────────────────────────────────────────────────────
@@ -68,6 +78,50 @@ class PurchaseModel {
   bool get hasGeneratedCodes => redemptionCodes.isNotEmpty;
 
   bool get isSubscription => packageType != 'oneTime';
+
+  /// True when the customer can generate the next code:
+  /// 1. There are still meals left to redeem.
+  /// 2. The previous generated code has been used (one active code at a time).
+  /// 3. The cooldown window has elapsed since the last generation.
+  bool get canGenerateNextCode {
+    if (isFullyRedeemed) return false;
+    final hasUnusedCode = redemptionCodes.length > usedCodes.length;
+    if (hasUnusedCode) return false; // current code still active
+    return cooldownSecondsRemaining == 0;
+  }
+
+  /// Seconds remaining before the next code can be generated. 0 means ready.
+  int get cooldownSecondsRemaining {
+    if (lastCodeGeneratedAt == null) return 0;
+    final elapsed = DateTime.now().difference(lastCodeGeneratedAt!).inSeconds;
+    final cooldown = codeCooldownMinutes * 60;
+    final remaining = cooldown - elapsed;
+    return remaining > 0 ? remaining : 0;
+  }
+
+  /// Reason the next code can't be generated yet, or null if it can.
+  String? get codeGenerationBlockedReason {
+    if (isFullyRedeemed) return 'All meals already redeemed.';
+    final hasUnusedCode = redemptionCodes.length > usedCodes.length;
+    if (hasUnusedCode) {
+      return 'Use your active code first, then come back for the next one.';
+    }
+    final secs = cooldownSecondsRemaining;
+    if (secs > 0) {
+      final mins = (secs / 60).ceil();
+      return 'Please wait $mins minute${mins == 1 ? '' : 's'} before generating the next code.';
+    }
+    return null;
+  }
+
+  /// The active code the customer should show at the counter (the most-recent
+  /// generated code that is not yet used). Null if no active code.
+  String? get activeCode {
+    for (var i = redemptionCodes.length - 1; i >= 0; i--) {
+      if (!isCodeUsed(redemptionCodes[i])) return redemptionCodes[i];
+    }
+    return null;
+  }
 
   /// True when the owner explicitly rejected this payment (not a natural expiry).
   bool get wasPaymentRejected => paymentRejectedAt != null;
@@ -145,6 +199,9 @@ class PurchaseModel {
       paymentRejectedAt: json['paymentRejectedAt'] != null
           ? DateTime.parse(json['paymentRejectedAt'] as String)
           : null,
+      lastCodeGeneratedAt: json['lastCodeGeneratedAt'] != null
+          ? DateTime.parse(json['lastCodeGeneratedAt'] as String)
+          : null,
     );
   }
 
@@ -167,6 +224,8 @@ class PurchaseModel {
         if (dailyRedemptions.isNotEmpty) 'dailyRedemptions': dailyRedemptions,
         'mealsPerDay': mealsPerDay,
         'packageType': packageType,
+        if (lastCodeGeneratedAt != null)
+          'lastCodeGeneratedAt': lastCodeGeneratedAt!.toIso8601String(),
       };
 
   PurchaseModel copyWith({
@@ -188,6 +247,7 @@ class PurchaseModel {
     Map<String, int>? dailyRedemptions,
     int? mealsPerDay,
     String? packageType,
+    DateTime? lastCodeGeneratedAt,
   }) =>
       PurchaseModel(
         id: id ?? this.id,
@@ -209,5 +269,7 @@ class PurchaseModel {
         dailyRedemptions: dailyRedemptions ?? this.dailyRedemptions,
         mealsPerDay: mealsPerDay ?? this.mealsPerDay,
         packageType: packageType ?? this.packageType,
+        lastCodeGeneratedAt:
+            lastCodeGeneratedAt ?? this.lastCodeGeneratedAt,
       );
 }

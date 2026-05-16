@@ -155,7 +155,7 @@ class _FilterSheetState extends State<FilterSheet> {
   late double _minRating;
   late PackageSort _sort;
 
-  static const _maxPriceLimit = 50000.0;
+  static const _maxPriceLimit = 500000.0;
 
   @override
   void initState() {
@@ -323,13 +323,19 @@ class _FilterSheetState extends State<FilterSheet> {
             const SizedBox(height: 8),
             Wrap(
               spacing: 8,
+              runSpacing: 4,
               children: [
                 FilterChip(
                   label: const Text('All'),
                   selected: _cuisine == null,
                   onSelected: (_) => setState(() => _cuisine = null),
-                  selectedColor: AppColors.primary.withValues(alpha: 0.15),
+                  backgroundColor: theme.colorScheme.surfaceContainerHighest,
+                  selectedColor: AppColors.primary.withValues(alpha: 0.18),
+                  side: BorderSide(
+                    color: theme.colorScheme.outline.withValues(alpha: 0.4),
+                  ),
                   checkmarkColor: AppColors.primary,
+                  labelStyle: theme.textTheme.labelMedium,
                 ),
                 ..._cuisines.map(
                   (c) => FilterChip(
@@ -337,8 +343,13 @@ class _FilterSheetState extends State<FilterSheet> {
                     selected: _cuisine == c,
                     onSelected: (_) =>
                         setState(() => _cuisine = _cuisine == c ? null : c),
-                    selectedColor: AppColors.primary.withValues(alpha: 0.15),
+                    backgroundColor: theme.colorScheme.surfaceContainerHighest,
+                    selectedColor: AppColors.primary.withValues(alpha: 0.18),
+                    side: BorderSide(
+                      color: theme.colorScheme.outline.withValues(alpha: 0.4),
+                    ),
                     checkmarkColor: AppColors.primary,
+                    labelStyle: theme.textTheme.labelMedium,
                   ),
                 ),
               ],
@@ -356,13 +367,19 @@ class _FilterSheetState extends State<FilterSheet> {
             const SizedBox(height: 8),
             Wrap(
               spacing: 8,
+              runSpacing: 4,
               children: [
                 FilterChip(
                   label: const Text('All'),
                   selected: _location == null,
                   onSelected: (_) => setState(() => _location = null),
-                  selectedColor: AppColors.secondary.withValues(alpha: 0.15),
+                  backgroundColor: theme.colorScheme.surfaceContainerHighest,
+                  selectedColor: AppColors.secondary.withValues(alpha: 0.18),
+                  side: BorderSide(
+                    color: theme.colorScheme.outline.withValues(alpha: 0.4),
+                  ),
                   checkmarkColor: AppColors.warning,
+                  labelStyle: theme.textTheme.labelMedium,
                 ),
                 ..._locations
                     .take(6)
@@ -377,10 +394,18 @@ class _FilterSheetState extends State<FilterSheet> {
                         onSelected: (_) => setState(
                           () => _location = _location == l ? null : l,
                         ),
+                        backgroundColor:
+                            theme.colorScheme.surfaceContainerHighest,
                         selectedColor: AppColors.secondary.withValues(
-                          alpha: 0.15,
+                          alpha: 0.18,
+                        ),
+                        side: BorderSide(
+                          color: theme.colorScheme.outline.withValues(
+                            alpha: 0.4,
+                          ),
                         ),
                         checkmarkColor: AppColors.warning,
+                        labelStyle: theme.textTheme.labelMedium,
                       ),
                     ),
               ],

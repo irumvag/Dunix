@@ -4,6 +4,19 @@ import '../providers/auth_provider.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/widgets/primary_button.dart';
 
+String _friendlyResetErr(Object e) {
+  String msg = e.toString();
+  if (msg.startsWith('Exception: ')) msg = msg.substring(11);
+  if (msg.contains('user-not-found') || msg.contains('no user record')) {
+    return 'No account found with that email address.';
+  }
+  if (msg.contains('invalid-email')) return 'Invalid email address.';
+  if (msg.contains('network') || msg.contains('unavailable')) {
+    return 'Network error. Check your connection and try again.';
+  }
+  return msg;
+}
+
 class ForgotPasswordScreen extends ConsumerStatefulWidget {
   const ForgotPasswordScreen({super.key});
 
@@ -28,13 +41,13 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
     if (!(_formKey.currentState?.validate() ?? false)) return;
     setState(() => _isLoading = true);
     try {
-      await ref.read(authProvider).resetPassword(_emailCtrl.text.trim());
+      await ref.read(authProvider.notifier).resetPassword(_emailCtrl.text.trim());
       if (mounted) setState(() => _sent = true);
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(e.toString()),
+            content: Text(_friendlyResetErr(e)),
             backgroundColor: AppColors.error,
             behavior: SnackBarBehavior.floating,
           ),

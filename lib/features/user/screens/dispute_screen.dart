@@ -3,10 +3,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:go_router/go_router.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../../core/constants/app_colors.dart';
+import '../../../core/services/cloudinary_storage_service.dart';
 import '../../../models/purchase_model.dart';
 import '../../../models/dispute_model.dart';
-import '../../../mock/mock_data.dart';
 import '../../../services/dispute_service.dart';
 import '../../auth/providers/auth_provider.dart';
 
@@ -14,6 +15,18 @@ import '../../auth/providers/auth_provider.dart';
 final _disputeServiceProvider = Provider<DisputeService>(
   (_) => buildDisputeService(),
 );
+
+String _friendlyDisputeErr(Object e) {
+  String msg = e.toString();
+  if (msg.startsWith('Exception: ')) msg = msg.substring(11);
+  if (msg.contains('permission-denied') || msg.contains('PERMISSION_DENIED')) {
+    return 'Permission denied. Please sign in and try again.';
+  }
+  if (msg.contains('network') || msg.contains('unavailable')) {
+    return 'Network error. Check your connection and try again.';
+  }
+  return 'Failed to submit dispute: $msg';
+}
 
 /// Screen shown when a customer's payment was rejected.
 /// They can attach a proof screenshot and write an explanation,
@@ -57,15 +70,21 @@ class _DisputeScreenState extends ConsumerState<DisputeScreen> {
 
     setState(() => _submitting = true);
     try {
-      final user = ref.read(authProvider).state.user!;
+      final user = ref.read(authProvider).user!;
       final p = widget.purchase;
+      final disputeId = FirebaseFirestore.instance.collection('disputes').doc().id;
 
-      // Upload image if present — in Firebase we'd use Storage;
-      // for now we store the local path (mock) or skip (Firebase without upload).
-      String? proofUrl = _proofImage?.path;
+      String? proofUrl;
+      if (_proofImage != null) {
+        proofUrl = await CloudinaryStorageService.uploadDisputeProof(
+          user.id,
+          disputeId,
+          _proofImage!,
+        );
+      }
 
       final dispute = DisputeModel(
-        id: MockData.generateId(),
+        id: disputeId,
         purchaseId: p.id,
         customerId: user.id,
         customerName: user.name,
@@ -86,7 +105,7 @@ class _DisputeScreenState extends ConsumerState<DisputeScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('Failed to submit: $e'),
+          content: Text(_friendlyDisputeErr(e)),
           backgroundColor: AppColors.error,
           behavior: SnackBarBehavior.floating,
         ));

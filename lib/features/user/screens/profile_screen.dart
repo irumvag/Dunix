@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/providers/theme_provider.dart';
+import '../../../core/router/app_router.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../../models/user_model.dart';
 import '../../../models/restaurant_model.dart';
@@ -33,7 +35,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   @override
   void initState() {
     super.initState();
-    final user = ref.read(authProvider).state.user;
+    final user = ref.read(authProvider).user;
     _nameCtrl = TextEditingController(text: user?.name ?? '');
     _phoneCtrl = TextEditingController(text: user?.phone ?? '');
     _businessNameCtrl =
@@ -140,8 +142,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     if (!(_formKey.currentState?.validate() ?? false)) return;
     setState(() => _isSaving = true);
     try {
-      final user = ref.read(authProvider).state.user!;
-      await ref.read(authProvider).updateProfile(
+      final user = ref.read(authProvider).user!;
+      await ref.read(authProvider.notifier).updateProfile(
         _nameCtrl.text.trim(),
         _phoneCtrl.text.trim().isEmpty ? null : _phoneCtrl.text.trim(),
         businessName: user.role == UserRole.owner &&
@@ -179,10 +181,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   }
 
   Future<void> _resetPassword() async {
-    final user = ref.read(authProvider).state.user;
+    final user = ref.read(authProvider).user;
     if (user == null) return;
     try {
-      await ref.read(authProvider).resetPassword(user.email);
+      await ref.read(authProvider.notifier).resetPassword(user.email);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -208,7 +210,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final user = ref.watch(authProvider).state.user;
+    final user = ref.watch(authProvider).user;
     final themeMode = ref.watch(themeModeProvider);
     final themeNotifier = ref.read(themeModeProvider.notifier);
     final isOwner = user?.role == UserRole.owner;
@@ -223,27 +225,45 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         : null;
 
     // Pre-fill controllers whenever restaurant data first becomes available.
-    // Only refill when the user is NOT actively editing to avoid clobbering
-    // their in-progress input — unless the controllers are still empty (first load).
-    ref.listen<AsyncValue<RestaurantModel?>>(ownerRestaurantProvider,
-        (_, next) {
-      next.whenData((r) {
-        if (r == null) return;
-        final controllersEmpty = _mtnCtrl.text.isEmpty &&
-            _airtelCtrl.text.isEmpty &&
-            _payAccountNameCtrl.text.isEmpty;
-        if (!_isEditing || controllersEmpty) {
-          _fillPaymentControllers(r);
-        }
+    // Only owners have a restaurant, so this listener is guarded to avoid
+    // triggering an unnecessary Firestore query for workers/customers.
+    if (isOwner) {
+      ref.listen<AsyncValue<RestaurantModel?>>(ownerRestaurantProvider,
+          (_, next) {
+        next.whenData((r) {
+          if (r == null) return;
+          final controllersEmpty = _mtnCtrl.text.isEmpty &&
+              _airtelCtrl.text.isEmpty &&
+              _payAccountNameCtrl.text.isEmpty;
+          if (!_isEditing || controllersEmpty) {
+            _fillPaymentControllers(r);
+          }
+        });
       });
-    });
+    }
+
+    final isAdmin = user?.role == UserRole.admin;
+
+    String fallbackRoute() {
+      if (isAdmin) return AppRoutes.adminPanel;
+      if (isOwner) return AppRoutes.ownerDashboard;
+      if (user?.role == UserRole.worker) return AppRoutes.workerDashboard;
+      return AppRoutes.home;
+    }
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('Profile'),
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios),
-          onPressed: () => Navigator.of(context).pop(),
+          icon: const Icon(Icons.arrow_back),
+          tooltip: 'Back',
+          onPressed: () {
+            if (context.canPop()) {
+              context.pop();
+            } else {
+              context.go(fallbackRoute());
+            }
+          },
         ),
         actions: [
           if (!_isEditing)
@@ -256,7 +276,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             TextButton(
               onPressed: () {
                 // Reset controllers to current values
-                final u = ref.read(authProvider).state.user;
+                final u = ref.read(authProvider).user;
                 _nameCtrl.text = u?.name ?? '';
                 _phoneCtrl.text = u?.phone ?? '';
                 _businessNameCtrl.text = u?.businessName ?? '';
@@ -713,6 +733,20 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               const SizedBox(height: 8),
             ],
 
+            // ── Become an Owner (regular users only) ──────────────────────────
+            if (user?.role == UserRole.user) ...[
+              Padding(
+                padding: const EdgeInsets.only(left: 4, bottom: 8),
+                child: Text('Restaurant Owner',
+                    style: theme.textTheme.labelLarge
+                        ?.copyWith(color: AppColors.textMuted, letterSpacing: 0.8)),
+              ),
+              _BecomeOwnerCard(user: user!),
+              const SizedBox(height: 24),
+              const Divider(),
+              const SizedBox(height: 8),
+            ],
+
             // ── Appearance ────────────────────────────────────────────────────
             Padding(
               padding: const EdgeInsets.only(left: 4, bottom: 8),
@@ -722,35 +756,36 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             ),
             Card(
               margin: EdgeInsets.zero,
-              child: Column(
-                children: [
-                  _ThemeRadio(
-                    label: 'System default',
-                    subtitle: 'Follows your device setting',
-                    icon: Icons.brightness_auto_outlined,
-                    value: ThemeMode.system,
-                    groupValue: themeMode,
-                    onChanged: themeNotifier.setMode,
-                  ),
-                  const Divider(height: 1, indent: 56),
-                  _ThemeRadio(
-                    label: 'Light',
-                    subtitle: 'Always use light mode',
-                    icon: Icons.light_mode_outlined,
-                    value: ThemeMode.light,
-                    groupValue: themeMode,
-                    onChanged: themeNotifier.setMode,
-                  ),
-                  const Divider(height: 1, indent: 56),
-                  _ThemeRadio(
-                    label: 'Dark',
-                    subtitle: 'Always use dark mode',
-                    icon: Icons.dark_mode_outlined,
-                    value: ThemeMode.dark,
-                    groupValue: themeMode,
-                    onChanged: themeNotifier.setMode,
-                  ),
-                ],
+              child: RadioGroup<ThemeMode>(
+                groupValue: themeMode,
+                onChanged: (v) => themeNotifier.setMode(v!),
+                child: Column(
+                  children: [
+                    _ThemeRadio(
+                      label: 'System default',
+                      subtitle: 'Follows your device setting',
+                      icon: Icons.brightness_auto_outlined,
+                      value: ThemeMode.system,
+                      selected: themeMode == ThemeMode.system,
+                    ),
+                    const Divider(height: 1, indent: 56),
+                    _ThemeRadio(
+                      label: 'Light',
+                      subtitle: 'Always use light mode',
+                      icon: Icons.light_mode_outlined,
+                      value: ThemeMode.light,
+                      selected: themeMode == ThemeMode.light,
+                    ),
+                    const Divider(height: 1, indent: 56),
+                    _ThemeRadio(
+                      label: 'Dark',
+                      subtitle: 'Always use dark mode',
+                      icon: Icons.dark_mode_outlined,
+                      value: ThemeMode.dark,
+                      selected: themeMode == ThemeMode.dark,
+                    ),
+                  ],
+                ),
               ),
             ),
 
@@ -804,7 +839,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     trailing: const Icon(Icons.chevron_right,
                         color: AppColors.textMuted, size: 18),
                     onTap: () async {
-                      await ref.read(authProvider).logout();
+                      await ref.read(authProvider.notifier).logout();
                     },
                   ),
                 ],
@@ -904,32 +939,245 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   }
 }
 
+// ── Become Owner card ─────────────────────────────────────────────────────────
+class _BecomeOwnerCard extends ConsumerWidget {
+  final UserModel user;
+  const _BecomeOwnerCard({required this.user});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final status = user.ownerStatus;
+
+    if (status == OwnerStatus.approved) return const SizedBox.shrink();
+
+    if (status == OwnerStatus.pending) {
+      return Card(
+        margin: EdgeInsets.zero,
+        color: AppColors.warning.withValues(alpha: 0.08),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(color: AppColors.warning.withValues(alpha: 0.35)),
+        ),
+        child: const ListTile(
+          leading: Icon(Icons.hourglass_top_outlined, color: AppColors.warning),
+          title: Text('Application Under Review',
+              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+          subtitle: Text(
+            'We are reviewing your request. You will be notified when approved.',
+            style: TextStyle(fontSize: 12),
+          ),
+        ),
+      );
+    }
+
+    if (status == OwnerStatus.rejected) {
+      return Card(
+        margin: EdgeInsets.zero,
+        color: AppColors.error.withValues(alpha: 0.06),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(color: AppColors.error.withValues(alpha: 0.3)),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Row(
+                children: [
+                  Icon(Icons.cancel_outlined, color: AppColors.error, size: 18),
+                  SizedBox(width: 8),
+                  Text('Application Rejected',
+                      style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.error)),
+                ],
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'Your previous application was not approved. You may apply again.',
+                style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+              ),
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: () => _showApplyDialog(context, ref),
+                  icon: const Icon(Icons.refresh, size: 16),
+                  label: const Text('Apply Again'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.error,
+                    side: const BorderSide(color: AppColors.error),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    // status == null — no application yet
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Row(
+              children: [
+                Icon(Icons.storefront_outlined, color: AppColors.primary, size: 20),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Become a Restaurant Owner',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              'List your restaurant and sell reduced-price meal packages to customers.',
+              style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: () => _showApplyDialog(context, ref),
+                icon: const Icon(Icons.send_outlined, size: 16),
+                label: const Text('Apply Now'),
+                style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.primary),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showApplyDialog(BuildContext context, WidgetRef ref) async {
+    final nameCtrl = TextEditingController(text: ref.read(authProvider).user?.businessName ?? '');
+    final regCtrl = TextEditingController(
+        text: ref.read(authProvider).user?.businessRegistrationNumber ?? '');
+    bool submitting = false;
+
+    await showDialog(
+      context: context,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (dialogCtx, setDialogState) => AlertDialog(
+          title: const Text('Apply to Become an Owner'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'Provide your business details. An admin will review and approve your request.',
+                style: TextStyle(fontSize: 13, color: AppColors.textMuted),
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                controller: nameCtrl,
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(
+                  labelText: 'Business Name *',
+                  prefixIcon: Icon(Icons.storefront_outlined),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: regCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Business Registration Number',
+                  prefixIcon: Icon(Icons.badge_outlined),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: submitting ? null : () => Navigator.pop(dialogCtx),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: submitting
+                  ? null
+                  : () async {
+                      final name = nameCtrl.text.trim();
+                      if (name.isEmpty) return;
+                      setDialogState(() => submitting = true);
+                      try {
+                        await ref.read(authProvider.notifier).applyForOwner(
+                          businessName: name,
+                          businessRegNumber: regCtrl.text.trim().isEmpty
+                              ? null
+                              : regCtrl.text.trim(),
+                        );
+                        if (dialogCtx.mounted) Navigator.pop(dialogCtx);
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                  'Application submitted! We will review it soon.'),
+                              backgroundColor: AppColors.success,
+                              behavior: SnackBarBehavior.floating,
+                            ),
+                          );
+                        }
+                      } catch (e) {
+                        setDialogState(() => submitting = false);
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(e.toString()),
+                              backgroundColor: AppColors.error,
+                              behavior: SnackBarBehavior.floating,
+                            ),
+                          );
+                        }
+                      }
+                    },
+              child: submitting
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2, color: Colors.white),
+                    )
+                  : const Text('Submit'),
+            ),
+          ],
+        ),
+      ),
+    );
+    nameCtrl.dispose();
+    regCtrl.dispose();
+  }
+}
+
 // ── Theme radio tile ──────────────────────────────────────────────────────────
 class _ThemeRadio extends StatelessWidget {
   final String label;
   final String subtitle;
   final IconData icon;
   final ThemeMode value;
-  final ThemeMode groupValue;
-  final ValueChanged<ThemeMode> onChanged;
+  final bool selected;
 
   const _ThemeRadio({
     required this.label,
     required this.subtitle,
     required this.icon,
     required this.value,
-    required this.groupValue,
-    required this.onChanged,
+    required this.selected,
   });
 
   @override
   Widget build(BuildContext context) {
-    final selected = value == groupValue;
     return RadioListTile<ThemeMode>(
       value: value,
-      groupValue: groupValue,
       activeColor: AppColors.primary,
-      onChanged: (v) => onChanged(v!),
       title: Row(
         children: [
           Icon(icon,

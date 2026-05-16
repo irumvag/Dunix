@@ -29,18 +29,18 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   Future<void> _login() async {
     // Clear any previous auth error
-    ref.read(authProvider).clearError();
+    ref.read(authProvider.notifier).clearError();
     if (!(_formKey.currentState?.validate() ?? false)) return;
     await ref
-        .read(authProvider)
+        .read(authProvider.notifier)
         .login(_emailCtrl.text.trim(), _passCtrl.text);
     // On success GoRouter navigates away automatically.
     // On failure the error lands in authState.error which drives the banner.
   }
 
   Future<void> _loginWithGoogle() async {
-    ref.read(authProvider).clearError();
-    await ref.read(authProvider).loginWithGoogle();
+    ref.read(authProvider.notifier).clearError();
+    await ref.read(authProvider.notifier).loginWithGoogle();
   }
 
   /// Converts raw exception/error strings into human-readable sentences.
@@ -61,15 +61,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         lower.contains('invalid_credential') ||
         lower.contains('invalid login credentials') ||
         lower.contains('invalid_login_credentials')) {
-      return 'Incorrect password.\n'
-          'Tap "Forgot Password?" below if you need to reset it.';
+      return 'Incorrect email or password.\n';
     }
-    if (lower.contains('disabled') ||
-        lower.contains('account_disabled')) {
+    if (lower.contains('disabled') || lower.contains('account_disabled')) {
       return 'This account has been disabled. Please contact support.';
     }
-    if (lower.contains('invalid-email') ||
-        lower.contains('invalid_email')) {
+    if (lower.contains('invalid-email') || lower.contains('invalid_email')) {
       return 'Please enter a valid email address.';
     }
     if (lower.contains('network') || lower.contains('connection')) {
@@ -91,10 +88,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     // Watch auth state — error and loading come from here, not local state
-    final authState = ref.watch(authProvider).state;
+    final authState = ref.watch(authProvider);
     final isLoading = authState.isLoading;
-    final errorMsg =
-        authState.error != null ? _friendlyError(authState.error!) : null;
+    final errorMsg = authState.error != null
+        ? _friendlyError(authState.error!)
+        : null;
 
     final theme = Theme.of(context);
 
@@ -135,13 +133,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Welcome back',
-                          style: theme.textTheme.headlineMedium),
+                      Text(
+                        'Welcome back',
+                        style: theme.textTheme.headlineMedium,
+                      ),
                       const SizedBox(height: 4),
                       Text(
                         'Sign in to continue',
-                        style: theme.textTheme.bodyMedium
-                            ?.copyWith(color: AppColors.textMuted),
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: AppColors.textMuted,
+                        ),
                       ),
                       const SizedBox(height: 28),
 
@@ -150,7 +151,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         controller: _emailCtrl,
                         keyboardType: TextInputType.emailAddress,
                         textInputAction: TextInputAction.next,
-                        onChanged: (_) => ref.read(authProvider).clearError(),
+                        onChanged: (_) =>
+                            ref.read(authProvider.notifier).clearError(),
                         decoration: const InputDecoration(
                           labelText: 'Email or Phone Number',
                           prefixIcon: Icon(Icons.person_outline),
@@ -161,8 +163,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           }
                           final s = v.trim();
                           final isEmail = s.contains('@');
-                          final isPhone =
-                              RegExp(r'^\+?[0-9]{9,15}$').hasMatch(s);
+                          final isPhone = RegExp(
+                            r'^\+?[0-9]{9,15}$',
+                          ).hasMatch(s);
                           if (!isEmail && !isPhone) {
                             return 'Enter a valid email or phone number';
                           }
@@ -177,14 +180,17 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         obscureText: _obscurePass,
                         textInputAction: TextInputAction.done,
                         onFieldSubmitted: (_) => _login(),
-                        onChanged: (_) => ref.read(authProvider).clearError(),
+                        onChanged: (_) =>
+                            ref.read(authProvider.notifier).clearError(),
                         decoration: InputDecoration(
                           labelText: 'Password',
                           prefixIcon: const Icon(Icons.lock_outline),
                           suffixIcon: IconButton(
-                            icon: Icon(_obscurePass
-                                ? Icons.visibility_off_outlined
-                                : Icons.visibility_outlined),
+                            icon: Icon(
+                              _obscurePass
+                                  ? Icons.visibility_off_outlined
+                                  : Icons.visibility_outlined,
+                            ),
                             onPressed: () =>
                                 setState(() => _obscurePass = !_obscurePass),
                           ),
@@ -221,18 +227,22 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         child: errorMsg != null
                             ? Padding(
                                 key: const ValueKey('error_banner'),
-                                padding:
-                                    const EdgeInsets.only(bottom: 16, top: 4),
+                                padding: const EdgeInsets.only(
+                                  bottom: 16,
+                                  top: 4,
+                                ),
                                 child: Container(
                                   width: double.infinity,
                                   padding: const EdgeInsets.all(14),
                                   decoration: BoxDecoration(
-                                    color: AppColors.error
-                                        .withValues(alpha: 0.09),
+                                    color: AppColors.error.withValues(
+                                      alpha: 0.09,
+                                    ),
                                     borderRadius: BorderRadius.circular(12),
                                     border: Border.all(
-                                      color: AppColors.error
-                                          .withValues(alpha: 0.5),
+                                      color: AppColors.error.withValues(
+                                        alpha: 0.5,
+                                      ),
                                       width: 1.2,
                                     ),
                                   ),
@@ -273,17 +283,22 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                       ),
                                       GestureDetector(
                                         onTap: () => ref
-                                            .read(authProvider)
+                                            .read(authProvider.notifier)
                                             .clearError(),
-                                        child: const Icon(Icons.close,
-                                            size: 16, color: AppColors.error),
+                                        child: const Icon(
+                                          Icons.close,
+                                          size: 16,
+                                          color: AppColors.error,
+                                        ),
                                       ),
                                     ],
                                   ),
                                 ),
                               )
                             : const SizedBox(
-                                key: ValueKey('no_error'), height: 12),
+                                key: ValueKey('no_error'),
+                                height: 12,
+                              ),
                       ),
 
                       // Sign In button
@@ -300,12 +315,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         children: [
                           const Expanded(child: Divider()),
                           Padding(
-                            padding:
-                                const EdgeInsets.symmetric(horizontal: 12),
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
                             child: Text(
                               'or',
-                              style: theme.textTheme.bodySmall
-                                  ?.copyWith(color: AppColors.textMuted),
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: AppColors.textMuted,
+                              ),
                             ),
                           ),
                           const Expanded(child: Divider()),
@@ -330,11 +345,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           ),
                           label: const Text('Continue with Google'),
                           style: OutlinedButton.styleFrom(
-                            padding:
-                                const EdgeInsets.symmetric(vertical: 12),
+                            padding: const EdgeInsets.symmetric(vertical: 12),
                             side: BorderSide(
-                              color: theme.colorScheme.outline
-                                  .withValues(alpha: 0.5),
+                              color: theme.colorScheme.outline.withValues(
+                                alpha: 0.5,
+                              ),
                             ),
                           ),
                         ),

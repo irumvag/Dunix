@@ -25,28 +25,43 @@ class FirebaseSeed {
       final pkgSnap  = await _db.collection('packages').limit(1).get();
 
       if (userSnap.docs.isEmpty) {
-        // Full cold-start seed
         debugPrint('[Seed] Seeding Firestore (fresh)...');
         await _seedUsers();
+        // Sign in as the owner so Firestore rules allow restaurant creation
+        await _signInAsOwner();
         await _seedRestaurant();
         await _seedPackages();
+        await _auth.signOut(); // always sign out after seeding
         debugPrint('[Seed] Done.');
       } else if (restSnap.docs.isEmpty) {
-        // Users exist but restaurant was wiped — re-seed restaurant + packages
         debugPrint('[Seed] Re-seeding restaurant + packages...');
+        await _signInAsOwner();
         await _seedRestaurant();
         await _seedPackages();
+        await _auth.signOut();
         debugPrint('[Seed] Restaurant + packages done.');
       } else if (pkgSnap.docs.isEmpty) {
-        // Users + restaurant exist but packages were wiped — re-seed packages
         debugPrint('[Seed] Re-seeding packages...');
+        await _signInAsOwner();
         await _seedPackages();
+        await _auth.signOut();
         debugPrint('[Seed] Packages done.');
       } else {
         debugPrint('[Seed] Already seeded — skipping.');
       }
     } catch (e) {
       debugPrint('[Seed] Error: $e');
+    }
+  }
+
+  static Future<void> _signInAsOwner() async {
+    try {
+      await _auth.signInWithEmailAndPassword(
+        email: 'owner@test.com',
+        password: 'Test1234!',
+      );
+    } catch (e) {
+      debugPrint('[Seed] Could not sign in as owner for seeding: $e');
     }
   }
 

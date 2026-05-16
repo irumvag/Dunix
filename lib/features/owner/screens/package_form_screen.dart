@@ -1,18 +1,16 @@
 import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../../core/router/app_router.dart';
 import 'package:image_picker/image_picker.dart';
 import '../providers/owner_provider.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../../core/constants/app_colors.dart';
-import '../../../core/errors/app_exception.dart';
+import '../../../core/services/cloudinary_storage_service.dart';
 import '../../../core/widgets/primary_button.dart';
-import '../../../mock/mock_data.dart';
-import '../../../mock/mock_flag.dart';
 import '../../../models/meal_package_model.dart';
 
 class PackageFormScreen extends ConsumerStatefulWidget {
@@ -120,28 +118,9 @@ class _PackageFormScreenState extends ConsumerState<PackageFormScreen> {
     }
   }
 
-  /// Returns a persisted URL for the package image.
-  /// In Firebase mode: uploads the selected file to Firebase Storage and
-  ///   returns the download URL. Falls back to the existing URL if no new
-  ///   file was picked.
-  /// In mock mode: returns the local file path (sufficient for development).
-  Future<String?> _resolveImageUrl(String ownerId) async {
-    if (_imageFile == null) return _imageUrl; // no change
-    if (useFirebase) {
-      try {
-        final ext = _imageFile!.path.split('.').last;
-        final ref = FirebaseStorage.instance.ref(
-          'packages/$ownerId/${DateTime.now().millisecondsSinceEpoch}.$ext',
-        );
-        await ref.putFile(_imageFile!);
-        return await ref.getDownloadURL();
-      } catch (_) {
-        // Upload failed — keep existing URL rather than storing a broken path
-        return _imageUrl;
-      }
-    } else {
-      return _imageFile!.path; // mock: local path is fine
-    }
+  Future<String?> _resolveImageUrl(String packageId) async {
+    if (_imageFile == null) return _imageUrl;
+    return CloudinaryStorageService.uploadPackageImage(packageId, _imageFile!);
   }
 
   Future<void> _save() async {
@@ -149,35 +128,51 @@ class _PackageFormScreenState extends ConsumerState<PackageFormScreen> {
     setState(() => _isLoading = true);
 
     try {
-      final ownerId = ref.read(authProvider).state.user!.id;
+      final ownerId = ref.read(authProvider).user!.id;
 
-      // Look up the owner's restaurant — Firestore in production, MockData in dev
-      String restaurantId;
-      String restaurantName;
-      if (useFirebase) {
-        final snap = await FirebaseFirestore.instance
-            .collection('restaurants')
-            .where('ownerId', isEqualTo: ownerId)
-            .limit(1)
-            .get();
-        if (snap.docs.isEmpty) {
-          throw AppException(
-              'No restaurant found for your account. '
-              'Please contact support or create your restaurant first.');
+      final snap = await FirebaseFirestore.instance
+          .collection('restaurants')
+          .where('ownerId', isEqualTo: ownerId)
+          .limit(1)
+          .get();
+      if (snap.docs.isEmpty) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: const Text('Set up your restaurant before adding packages.'),
+              backgroundColor: AppColors.warning,
+              behavior: SnackBarBehavior.floating,
+              action: SnackBarAction(
+                label: 'Set Up',
+                textColor: Colors.white,
+                onPressed: () => context.push(AppRoutes.restaurantSetup),
+              ),
+            ),
+          );
+          setState(() => _isLoading = false);
         }
-        restaurantId = snap.docs.first.id;
-        restaurantName =
-            snap.docs.first.data()['name'] as String? ?? 'My Restaurant';
+        return;
+      }
+      final restaurantId = snap.docs.first.id;
+      final restaurantName =
+          snap.docs.first.data()['name'] as String? ?? 'My Restaurant';
+
+      final packageId = widget.existingPackage?.id ??
+          FirebaseFirestore.instance.collection('packages').doc().id;
+
+      // For EDIT mode, the package doc already exists so we can upload now.
+      // For CREATE mode, we must create the doc FIRST (with no image) so that
+      // the storage rule check `firestore.get(/packages/{id}).restaurantId`
+      // succeeds, then upload, then patch the doc with the URL.
+      String? imageUrl;
+      if (_isEditing && _imageFile != null) {
+        imageUrl = await _resolveImageUrl(packageId);
       } else {
-        final r = MockData.restaurants.firstWhere(
-            (r) => r.ownerId == ownerId,
-            orElse: () => MockData.restaurants.first);
-        restaurantId = r.id;
-        restaurantName = r.name;
+        imageUrl = _imageUrl;
       }
 
       final pkg = MealPackageModel(
-        id: widget.existingPackage?.id ?? MockData.generateId(),
+        id: packageId,
         restaurantId: restaurantId,
         restaurantName: restaurantName,
         title: _titleCtrl.text.trim(),
@@ -194,7 +189,7 @@ class _PackageFormScreenState extends ConsumerState<PackageFormScreen> {
             .toList(),
         isActive: true,
         discountPercent: _discountPercent,
-        imageUrl: await _resolveImageUrl(ownerId),
+        imageUrl: imageUrl,
         packageType: _packageType,
         mealsPerDay: _packageType.isSubscription ? _mealsPerDay : 1,
       );
@@ -203,6 +198,29 @@ class _PackageFormScreenState extends ConsumerState<PackageFormScreen> {
         await ref.read(ownerPackageProvider.notifier).update(pkg);
       } else {
         await ref.read(ownerPackageProvider.notifier).create(pkg);
+
+        // Now the doc exists — upload the image (if any) and patch the URL.
+        if (_imageFile != null) {
+          try {
+            final url = await _resolveImageUrl(packageId);
+            if (url != null) {
+              await ref
+                  .read(ownerPackageProvider.notifier)
+                  .update(pkg.copyWith(imageUrl: url));
+            }
+          } catch (e) {
+            if (mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text('Package created, but image upload failed: $e'),
+                  backgroundColor: AppColors.warning,
+                  behavior: SnackBarBehavior.floating,
+                  duration: const Duration(seconds: 6),
+                ),
+              );
+            }
+          }
+        }
       }
 
       if (mounted) {
@@ -218,9 +236,16 @@ class _PackageFormScreenState extends ConsumerState<PackageFormScreen> {
       }
     } catch (e) {
       if (mounted) {
+        String msg = e.toString();
+        if (msg.startsWith('Exception: ')) msg = msg.substring(11);
+        if (msg.contains('permission-denied') || msg.contains('PERMISSION_DENIED')) {
+          msg = 'You don\'t have permission to save this package.';
+        } else if (msg.contains('network') || msg.contains('unavailable')) {
+          msg = 'Network error. Check your connection and try again.';
+        }
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(e.toString()),
+            content: Text(msg),
             backgroundColor: AppColors.error,
             behavior: SnackBarBehavior.floating,
           ),

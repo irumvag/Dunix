@@ -1,0 +1,70 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    // ── Helpers ─────────────────────────────────────────────────────────────
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isImage() {
+      return request.resource.contentType.matches('image/.*');
+    }
+
+    function underSize(maxBytes) {
+      return request.resource.size < maxBytes;
+    }
+
+    function isAdmin() {
+      return isSignedIn() &&
+        firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    function ownsRestaurant(restaurantId) {
+      return isSignedIn() &&
+        firestore.get(/databases/(default)/documents/restaurants/$(restaurantId)).data.ownerId == request.auth.uid;
+    }
+
+    function ownsPackage(packageId) {
+      return isSignedIn() && ownsRestaurant(
+        firestore.get(/databases/(default)/documents/packages/$(packageId)).data.restaurantId
+      );
+    }
+
+    // ── Restaurant images ───────────────────────────────────────────────────
+    // Read: any signed-in user. Write: owner of that restaurant (or admin).
+    match /restaurant_images/{restaurantId}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if (ownsRestaurant(restaurantId) || isAdmin())
+        && isImage()
+        && underSize(5 * 1024 * 1024);
+    }
+
+    // ── Package images ──────────────────────────────────────────────────────
+    // Read: any signed-in user. Write: owner of the restaurant the package belongs to.
+    match /package_images/{packageId}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if (ownsPackage(packageId) || isAdmin())
+        && isImage()
+        && underSize(5 * 1024 * 1024);
+    }
+
+    // ── Business documents (KYC) ────────────────────────────────────────────
+    // Owner uploads their own; admins read for review.
+    match /business_documents/{userId}/{fileName} {
+      allow read: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+      allow write: if isSignedIn() && request.auth.uid == userId
+        && underSize(10 * 1024 * 1024);
+    }
+
+    // ── Dispute proofs ──────────────────────────────────────────────────────
+    // Customer uploads proof when filing a dispute; admins read for resolution.
+    // Path: dispute_proofs/{customerId}/{disputeId}/{fileName}
+    match /dispute_proofs/{customerId}/{disputeId}/{fileName} {
+      allow read: if isSignedIn() && (request.auth.uid == customerId || isAdmin());
+      allow write: if isSignedIn() && request.auth.uid == customerId
+        && isImage()
+        && underSize(5 * 1024 * 1024);
+    }
+  }
+}

@@ -22,15 +22,45 @@ class FirestoreService {
     });
   }
 
-  // ── Generate & persist one redemption code per meal ──────────────────────
+  // ── Generate & persist ONE redemption code (call once per meal) ──────────
+  /// Enforces:
+  ///   1. The previous generated code is fully redeemed (one active code).
+  ///   2. The cooldown window has elapsed since the last generation.
+  /// Throws on violation so the caller can show a clear message.
+  static Future<String> generateNextCode(String purchaseId) async {
+    return _db.runTransaction<String>((tx) async {
+      final ref = _db.collection(_purchases).doc(purchaseId);
+      final snap = await tx.get(ref);
+      if (!snap.exists) throw Exception('Purchase not found.');
+      final purchase =
+          PurchaseModel.fromJson({'id': snap.id, ...snap.data()!});
+
+      final blocked = purchase.codeGenerationBlockedReason;
+      if (blocked != null) throw Exception(blocked);
+
+      final code = _randomCode();
+      final now = DateTime.now();
+      tx.update(ref, {
+        'redemptionCodes': FieldValue.arrayUnion([code]),
+        'lastCodeGeneratedAt': now.toIso8601String(),
+      });
+      return code;
+    });
+  }
+
+  /// Legacy — generates all codes at once. Kept for backward compat.
   static Future<List<String>> generateCodes(String purchaseId) async {
     final doc = await _db.collection(_purchases).doc(purchaseId).get();
     final quantity = (doc.data()?['quantity'] as int?) ?? 1;
-    final codes = List.generate(quantity, (_) => _randomCode());
+    final existing = List<String>.from(
+        (doc.data()?['redemptionCodes'] as List<dynamic>?) ?? []);
+    final needed = quantity - existing.length;
+    if (needed <= 0) return existing;
+    final newCodes = List.generate(needed, (_) => _randomCode());
     await _db.collection(_purchases).doc(purchaseId).update({
-      'redemptionCodes': codes,
+      'redemptionCodes': [...existing, ...newCodes],
     });
-    return codes;
+    return [...existing, ...newCodes];
   }
 
   static String _randomCode() {
@@ -38,11 +68,6 @@ class FirestoreService {
     final rng = Random.secure();
     return List.generate(6, (_) => chars[rng.nextInt(chars.length)]).join();
   }
-
-  /// Legacy single-code generator — kept for backward compat.
-  @Deprecated('Use generateCodes instead.')
-  static Future<String> generateCode(String purchaseId) async =>
-      (await generateCodes(purchaseId)).first;
 
   // ── Fetch all purchases for a user ────────────────────────────────────────
   static Future<List<PurchaseModel>> getUserPurchases(String userId) async {
@@ -59,7 +84,10 @@ class FirestoreService {
 
   // ── Redeem a single code (owner validates) ───────────────────────────────
   /// Returns (purchase, redeemedAt) on success.
-  /// Throws [AppException] on validation failure.
+  /// Throws on validation failure.
+  ///
+  /// The check + write is wrapped in a Firestore transaction so two scanners
+  /// hitting the same code simultaneously cannot both succeed.
   static Future<({PurchaseModel purchase, DateTime redeemedAt})> redeemCode(
     String code,
     String ownerRestaurantId,
@@ -73,58 +101,65 @@ class FirestoreService {
 
     if (snap.docs.isEmpty) throw _notFound();
 
-    final doc = snap.docs.first;
-    final purchase = PurchaseModel.fromJson({'id': doc.id, ...doc.data()});
+    final docRef = snap.docs.first.reference;
 
-    if (purchase.restaurantId != ownerRestaurantId) throw _wrongRestaurant();
-    if (purchase.status == PurchaseStatus.expired ||
-        purchase.expiresAt.isBefore(DateTime.now())) {
-      throw _expired();
-    }
+    return _db.runTransaction((tx) async {
+      final fresh = await tx.get(docRef);
+      if (!fresh.exists) throw _notFound();
+      final purchase =
+          PurchaseModel.fromJson({'id': fresh.id, ...fresh.data()!});
 
-    final now = DateTime.now();
-
-    // ── Subscription redemption path ─────────────────────────────────────
-    if (purchase.isSubscription) {
-      if (!purchase.canRedeemToday) {
-        throw Exception(
-            'Daily meal limit reached (${purchase.mealsPerDay} per day). Come back tomorrow!');
+      if (purchase.restaurantId != ownerRestaurantId) throw _wrongRestaurant();
+      if (purchase.status == PurchaseStatus.expired ||
+          purchase.expiresAt.isBefore(DateTime.now())) {
+        throw _expired();
       }
-      final todayKey =
-          '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
-      await doc.reference.update({
+
+      final now = DateTime.now();
+
+      // ── Subscription redemption path ────────────────────────────────────
+      if (purchase.isSubscription) {
+        if (!purchase.canRedeemToday) {
+          throw Exception(
+              'Daily meal limit reached (${purchase.mealsPerDay} per day). Come back tomorrow!');
+        }
+        final todayKey =
+            '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+        tx.update(docRef, {
+          'lastRedeemedAt': now.toIso8601String(),
+          'dailyRedemptions.$todayKey': FieldValue.increment(1),
+        });
+        final newDaily = Map<String, int>.from(purchase.dailyRedemptions);
+        newDaily[todayKey] = (newDaily[todayKey] ?? 0) + 1;
+        final updated = purchase.copyWith(
+          lastRedeemedAt: now,
+          dailyRedemptions: newDaily,
+        );
+        return (purchase: updated, redeemedAt: now);
+      }
+
+      // ── One-time redemption path ────────────────────────────────────────
+      if (purchase.isCodeUsed(codeUpper)) {
+        throw _alreadyRedeemed(
+            purchase.lastRedeemedAt ?? purchase.purchasedAt);
+      }
+
+      final newUsed = [...purchase.usedCodes, codeUpper];
+      final fullyRedeemed = newUsed.length >= purchase.quantity;
+
+      tx.update(docRef, {
+        'usedCodes': FieldValue.arrayUnion([codeUpper]),
         'lastRedeemedAt': now.toIso8601String(),
-        'dailyRedemptions.$todayKey': FieldValue.increment(1),
+        if (fullyRedeemed) 'status': PurchaseStatus.redeemed.name,
       });
-      final newDaily = Map<String, int>.from(purchase.dailyRedemptions);
-      newDaily[todayKey] = (newDaily[todayKey] ?? 0) + 1;
+
       final updated = purchase.copyWith(
+        usedCodes: newUsed,
         lastRedeemedAt: now,
-        dailyRedemptions: newDaily,
+        status: fullyRedeemed ? PurchaseStatus.redeemed : purchase.status,
       );
       return (purchase: updated, redeemedAt: now);
-    }
-
-    // ── One-time redemption path ─────────────────────────────────────────
-    if (purchase.isCodeUsed(codeUpper)) {
-      throw _alreadyRedeemed(purchase.lastRedeemedAt ?? purchase.purchasedAt);
-    }
-
-    final newUsed = [...purchase.usedCodes, codeUpper];
-    final fullyRedeemed = newUsed.length >= purchase.quantity;
-
-    await doc.reference.update({
-      'usedCodes': FieldValue.arrayUnion([codeUpper]),
-      'lastRedeemedAt': now.toIso8601String(),
-      if (fullyRedeemed) 'status': PurchaseStatus.redeemed.name,
     });
-
-    final updated = purchase.copyWith(
-      usedCodes: newUsed,
-      lastRedeemedAt: now,
-      status: fullyRedeemed ? PurchaseStatus.redeemed : purchase.status,
-    );
-    return (purchase: updated, redeemedAt: now);
   }
 
   // ── Payment confirmation (owner confirms they received payment) ──────────
@@ -139,6 +174,22 @@ class FirestoreService {
       'status': PurchaseStatus.expired.name,
       'paymentRejectedAt': DateTime.now().toIso8601String(),
     });
+  }
+
+  // ── Cancel a pending purchase (customer cancels before payment confirmed) ──
+  static Future<void> cancelPurchase(String purchaseId) async {
+    final doc = await _db.collection(_purchases).doc(purchaseId).get();
+    if (!doc.exists) return;
+    final packageId = doc.data()?['packageId'] as String?;
+    await _db.collection(_purchases).doc(purchaseId).update({
+      'status': PurchaseStatus.expired.name,
+      'cancelledAt': DateTime.now().toIso8601String(),
+    });
+    if (packageId != null) {
+      await _db.collection(_packages).doc(packageId).update({
+        'remainingSlots': FieldValue.increment(1),
+      });
+    }
   }
 
   // ── Fetch all purchases for a restaurant (owner view) ────────────────────
